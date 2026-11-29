@@ -21,6 +21,15 @@
     displayName: '',
     name: '',
     avatar: '',
+    avatarZoom: 100,
+    avatarX: 50,
+    avatarY: 50,
+    theme: 'ember',
+    background: '',
+    bgZoom: 100,
+    bgX: 50,
+    bgY: 50,
+    webhooks: [],
     createdAt: 0,
     messages: [],
     doxes: [],
@@ -41,6 +50,7 @@
   let pendingMedia = '';
   let replyTarget = null;
   let draftAvatar = '';
+  let draftFrame = { zoom: 100, x: 50, y: 50 };
   let currentTab = 'chatroom';
   let nameTimer = null;
   let settingsNameTimer = null;
@@ -56,15 +66,42 @@
     return value.slice(0, 2).toUpperCase();
   }
 
-  function paintAvatar(el, avatar, name) {
+  function frameOf(source) {
+    if (!source) return { zoom: 100, x: 50, y: 50 };
+    return {
+      zoom: Number.isFinite(Number(source.zoom)) ? Number(source.zoom) : 100,
+      x: Number.isFinite(Number(source.x)) ? Number(source.x) : 50,
+      y: Number.isFinite(Number(source.y)) ? Number(source.y) : 50,
+    };
+  }
+
+  /* Avatars render through an <img> child so zoom + pan survive GIF animation
+     (a canvas pass would flatten the frames). */
+  function paintAvatar(el, avatar, name, frame) {
     if (!el) return;
+    const f = frameOf(frame);
     if (avatar) {
-      el.style.backgroundImage = `url("${avatar}")`;
-      el.textContent = '';
+      let img = el.querySelector('img.avatar__img');
+      if (!img) {
+        el.textContent = '';
+        img = document.createElement('img');
+        img.className = 'avatar__img';
+        img.alt = '';
+        img.decoding = 'async';
+        img.draggable = false;
+        el.appendChild(img);
+      }
+      if (img.getAttribute('src') !== avatar) img.setAttribute('src', avatar);
+      img.style.objectPosition = `${f.x}% ${f.y}%`;
+      img.style.transform = `scale(${f.zoom / 100})`;
+      el.style.backgroundImage = '';
       el.dataset.initials = '';
     } else {
+      const img = el.querySelector('img.avatar__img');
+      if (img) img.remove();
       el.style.backgroundImage = '';
       el.textContent = initials(name);
+      el.dataset.initials = initials(name);
     }
   }
 
@@ -289,11 +326,13 @@
         state.messages = msg.messages || [];
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
+        state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
         if (msg.you) applyProfile(msg.you);
         state.messages.forEach((m) => {
           if (m.deleted && m.deletedAt) scheduleRemoval(m.id, m.deletedAt);
         });
         renderAll();
+        renderWebhooks();
         break;
       }
 
@@ -360,7 +399,16 @@
       case 'profile': {
         state.online = state.online.map((u) =>
           u.uid === msg.uid
-            ? { ...u, name: msg.name, username: msg.username, displayName: msg.displayName, avatar: msg.avatar }
+            ? {
+                ...u,
+                name: msg.name,
+                username: msg.username,
+                displayName: msg.displayName,
+                avatar: msg.avatar,
+                avatarZoom: msg.avatarZoom,
+                avatarX: msg.avatarX,
+                avatarY: msg.avatarY,
+              }
             : u
         );
         state.messages.forEach((m) => {
@@ -388,7 +436,32 @@
       case 'profile-ok':
         applyProfile(msg.profile);
         $('profileSaved').textContent = 'Saved';
-        toast('Profile updated for everyone.');
+        break;
+
+      case 'theme-ok':
+        applyTheme(msg.theme, false);
+        if ($('themeSaved')) $('themeSaved').textContent = 'Saved';
+        break;
+
+      case 'appearance-ok':
+        state.background = msg.background || '';
+        state.bgZoom = msg.bgZoom || 100;
+        state.bgX = msg.bgX == null ? 50 : msg.bgX;
+        state.bgY = msg.bgY == null ? 50 : msg.bgY;
+        applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
+        syncBackgroundUI();
+        break;
+
+      case 'webhook-created':
+        state.webhooks.push(msg.webhook);
+        renderWebhooks();
+        toast('Webhook created.');
+        break;
+
+      case 'webhook-deleted':
+        state.webhooks = state.webhooks.filter((h) => h.token !== msg.token);
+        renderWebhooks();
+        toast('Webhook removed.');
         break;
 
       case 'password-ok':
@@ -419,8 +492,24 @@
     state.displayName = profile.displayName || '';
     state.name = profile.name || state.displayName || state.username;
     state.avatar = profile.avatar || '';
+    state.avatarZoom = profile.avatarZoom || 100;
+    state.avatarX = profile.avatarX == null ? 50 : profile.avatarX;
+    state.avatarY = profile.avatarY == null ? 50 : profile.avatarY;
+    state.theme = profile.theme || state.theme || 'ember';
+    state.background = profile.background || '';
+    state.bgZoom = profile.bgZoom || 100;
+    state.bgX = profile.bgX == null ? 50 : profile.bgX;
+    state.bgY = profile.bgY == null ? 50 : profile.bgY;
+    if (profile.createdAt) state.createdAt = profile.createdAt;
 
-    paintAvatar($('meAvatar'), state.avatar, state.name);
+    applyTheme(state.theme, false);
+    applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
+    syncBackgroundUI();
+    paintAvatar($('meAvatar'), state.avatar, state.name, {
+      zoom: state.avatarZoom,
+      x: state.avatarX,
+      y: state.avatarY,
+    });
     $('meName').textContent = state.name;
     if ($('sessionUser')) $('sessionUser').textContent = state.username;
     if ($('sessionUid')) $('sessionUid').textContent = (state.uid || '').toUpperCase();
@@ -438,7 +527,7 @@
   function enterConsole() {
     showScreen('app');
     $('meName').textContent = state.name || state.username;
-    paintAvatar($('meAvatar'), state.avatar, state.name || state.username);
+    paintAvatar($('meAvatar'), state.avatar, state.name || state.username, avatarFrame());
     connect();
     setTimeout(() => $('messageInput') && $('messageInput').focus(), 320);
   }
@@ -528,7 +617,7 @@
 
   setupName.addEventListener('input', () => {
     $('setupCount').textContent = `${setupName.value.length} / 15`;
-    paintAvatar($('setupAvatar'), draftAvatar, setupName.value || setupDisplay.value);
+    paintAvatar($('setupAvatar'), draftAvatar, setupName.value || setupDisplay.value, draftFrame);
 
     clearTimeout(nameTimer);
     const value = setupName.value.trim();
@@ -551,7 +640,7 @@
 
   setupDisplay.addEventListener('input', () => {
     $('setupDisplayCount').textContent = `${setupDisplay.value.length} / 24`;
-    paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value);
+    paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value, draftFrame);
   });
 
   $('pickAvatar').addEventListener('click', () => $('avatarFile').click());
@@ -561,7 +650,8 @@
     if (!file) return;
     try {
       draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
-      paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value);
+      draftFrame = { zoom: 100, x: 50, y: 50 };
+      paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value, draftFrame);
       toast('Image ready.');
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
@@ -570,6 +660,7 @@
 
   $('clearAvatar').addEventListener('click', () => {
     draftAvatar = '';
+    draftFrame = { zoom: 100, x: 50, y: 50 };
     paintAvatar($('setupAvatar'), '', setupDisplay.value || setupName.value);
   });
 
@@ -610,6 +701,9 @@
         password: pass,
         displayName,
         avatar: draftAvatar,
+        avatarZoom: draftFrame.zoom,
+        avatarX: draftFrame.x,
+        avatarY: draftFrame.y,
       });
       localStorage.setItem(LS_TOKEN, result.token);
       localStorage.setItem(LS_SESSION, 'granted');
@@ -715,7 +809,7 @@
     avatarWrap.className = 'msg__avatar';
     const av = document.createElement('div');
     av.className = 'avatar avatar--md';
-    paintAvatar(av, m.avatar, m.name);
+    paintAvatar(av, m.avatar, m.name, { zoom: m.avatarZoom, x: m.avatarX, y: m.avatarY });
     avatarWrap.appendChild(av);
 
     const body = document.createElement('div');
@@ -972,7 +1066,7 @@
       li.className = 'person' + (u.uid === state.uid ? ' person--you' : '');
       const av = document.createElement('div');
       av.className = 'avatar avatar--sm';
-      paintAvatar(av, u.avatar, u.name);
+      paintAvatar(av, u.avatar, u.name, { zoom: u.avatarZoom, x: u.avatarX, y: u.avatarY });
       const name = document.createElement('span');
       name.className = 'person__name';
       name.textContent = u.name;
@@ -999,7 +1093,7 @@
       card.className = 'member';
       const av = document.createElement('div');
       av.className = 'avatar avatar--lg';
-      paintAvatar(av, u.avatar, u.name);
+      paintAvatar(av, u.avatar, u.name, { zoom: u.avatarZoom, x: u.avatarX, y: u.avatarY });
       const info = document.createElement('div');
       info.className = 'member__info';
       const name = document.createElement('div');
@@ -1055,7 +1149,7 @@
       by.className = 'dox__by';
       const av = document.createElement('div');
       av.className = 'avatar avatar--sm';
-      paintAvatar(av, d.avatar, d.name);
+      paintAvatar(av, d.avatar, d.name, { zoom: d.avatarZoom, x: d.avatarX, y: d.avatarY });
       const name = document.createElement('span');
       name.className = 'dox__name';
       name.textContent = d.name;
@@ -1150,8 +1244,10 @@
     settingsDisplay.value = state.displayName;
     $('settingsCount').textContent = `${state.username.length} / 15`;
     $('settingsDisplayCount').textContent = `${state.displayName.length} / 24`;
-    paintAvatar($('settingsAvatar'), state.avatar, state.displayName || state.username);
     draftAvatar = state.avatar;
+    draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
+    paintAvatar($('settingsAvatar'), draftAvatar, state.displayName || state.username, draftFrame);
+    syncAppearanceUI();
     settingsNameOk = true;
     settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
     settingsNameState.className = 'hint hint--state';
@@ -1199,13 +1295,13 @@
 
   settingsName.addEventListener('input', () => {
     checkSettingsName();
-    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
+    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
     $('profileSaved').textContent = 'Unsaved';
   });
 
   settingsDisplay.addEventListener('input', () => {
     $('settingsDisplayCount').textContent = `${settingsDisplay.value.length} / 24`;
-    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
+    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
     $('profileSaved').textContent = 'Unsaved';
   });
 
@@ -1216,7 +1312,7 @@
     if (!file) return;
     try {
       draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
-      paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
+      paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
       $('profileSaved').textContent = 'Unsaved';
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
@@ -1225,6 +1321,7 @@
 
   $('clearAvatar2').addEventListener('click', () => {
     draftAvatar = '';
+    draftFrame = { zoom: 100, x: 50, y: 50 };
     paintAvatar($('settingsAvatar'), '', settingsDisplay.value || settingsName.value);
     $('profileSaved').textContent = 'Unsaved';
   });
@@ -1245,6 +1342,9 @@
       username,
       displayName: settingsDisplay.value.trim(),
       avatar: draftAvatar,
+      avatarZoom: draftFrame.zoom,
+      avatarX: draftFrame.x,
+      avatarY: draftFrame.y,
     });
     $('profileSaved').textContent = 'Saving…';
   });
@@ -1420,6 +1520,412 @@
     renderDoxes();
     updateCounts();
   }
+
+  /* ══════════════════════════════════════════════════════════════════════
+     v6 — appearance (themes, background), image framing, webhooks
+     ══════════════════════════════════════════════════════════════════════ */
+
+  const THEME_NAMES = {
+    ember: 'Ember',
+    black: 'Black',
+    midnight: 'Midnight',
+    forest: 'Forest',
+    violet: 'Violet',
+  };
+
+  function avatarFrame() {
+    return { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
+  }
+
+  function applyTheme(name, announce) {
+    const theme = THEME_NAMES[name] ? name : 'ember';
+    state.theme = theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    if ($('themeName')) $('themeName').textContent = THEME_NAMES[theme];
+    document.querySelectorAll('#themeGrid .theme').forEach((btn) => {
+      const on = btn.dataset.theme === theme;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'black' ? '#000000' : '#08090a');
+    if (announce) {
+      if ($('themeSaved')) $('themeSaved').textContent = 'Saving…';
+      send({ t: 'theme', theme });
+    }
+  }
+
+  function applyBackground(src, frame) {
+    const layer = $('siteBg');
+    if (!layer) return;
+    const f = frameOf(frame);
+    if (!src) {
+      layer.classList.add('is-empty');
+      layer.style.backgroundImage = '';
+      layer.style.transform = 'scale(1)';
+      return;
+    }
+    layer.classList.remove('is-empty');
+    layer.style.backgroundImage = `url("${src}")`;
+    layer.style.backgroundPosition = `${f.x}% ${f.y}%`;
+    layer.style.transform = `scale(${f.zoom / 100})`;
+  }
+
+  function syncBackgroundUI() {
+    const thumb = $('bgThumb');
+    if (!thumb) return;
+    if (state.background) {
+      thumb.classList.add('has-img');
+      thumb.style.backgroundImage = `url("${state.background}")`;
+      thumb.style.backgroundPosition = `${state.bgX}% ${state.bgY}%`;
+      thumb.style.backgroundSize = 'cover';
+      thumb.textContent = '';
+      $('bgState').textContent = state.bgZoom > 100 ? `Set · ${Math.round(state.bgZoom)}%` : 'Set';
+      $('adjustBg').disabled = false;
+      $('clearBg').disabled = false;
+    } else {
+      thumb.classList.remove('has-img');
+      thumb.style.backgroundImage = '';
+      thumb.textContent = 'No background';
+      $('bgState').textContent = 'None';
+      $('adjustBg').disabled = true;
+      $('clearBg').disabled = true;
+    }
+  }
+
+  function syncAppearanceUI() {
+    applyTheme(state.theme, false);
+    applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
+    syncBackgroundUI();
+  }
+
+  function pushAppearance(withImage) {
+    const payload = { t: 'appearance', bgZoom: state.bgZoom, bgX: state.bgX, bgY: state.bgY };
+    if (withImage) payload.background = state.background;
+    send(payload);
+    if ($('bgState')) $('bgState').textContent = 'Saving…';
+  }
+
+  /* ── image scale / pan editor ───────────────────────────────────────── */
+
+  let editorCtx = null;
+  let editorDrag = null;
+
+  function paintEditor() {
+    if (!editorCtx) return;
+    const f = editorCtx.frame;
+    const img = $('editorImg');
+    img.style.objectPosition = `${f.x}% ${f.y}%`;
+    img.style.transform = `scale(${f.zoom / 100})`;
+    $('editorZoomVal').textContent = `${Math.round(f.zoom)}%`;
+    $('editorZoom').value = String(Math.round(f.zoom));
+  }
+
+  function openEditor(opts) {
+    if (!opts || !opts.src) {
+      toast('Upload an image first.', 'error');
+      return;
+    }
+    editorCtx = {
+      frame: frameOf(opts),
+      onApply: opts.onApply || null,
+    };
+    $('editorTitle').textContent = opts.title || 'Adjust image';
+    $('editorStage').classList.toggle('is-wide', Boolean(opts.wide));
+    $('editorImg').src = opts.src;
+    $('editor').hidden = false;
+    paintEditor();
+  }
+
+  function closeEditor() {
+    $('editor').hidden = true;
+    editorCtx = null;
+    editorDrag = null;
+  }
+
+  $('editorClose').addEventListener('click', closeEditor);
+  $('editorCancel').addEventListener('click', closeEditor);
+  $('editor').addEventListener('click', (event) => {
+    if (event.target === $('editor')) closeEditor();
+  });
+
+  $('editorReset').addEventListener('click', () => {
+    if (!editorCtx) return;
+    editorCtx.frame = { zoom: 100, x: 50, y: 50 };
+    paintEditor();
+  });
+
+  $('editorZoom').addEventListener('input', () => {
+    if (!editorCtx) return;
+    editorCtx.frame.zoom = Number($('editorZoom').value) || 100;
+    paintEditor();
+  });
+
+  $('editorApply').addEventListener('click', () => {
+    if (!editorCtx) return;
+    const frame = { ...editorCtx.frame };
+    const cb = editorCtx.onApply;
+    closeEditor();
+    if (cb) cb(frame);
+  });
+
+  $('editorStage').addEventListener('pointerdown', (event) => {
+    if (!editorCtx) return;
+    const stage = $('editorStage').getBoundingClientRect();
+    editorDrag = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: editorCtx.frame.x,
+      originY: editorCtx.frame.y,
+      width: stage.width || 1,
+      height: stage.height || 1,
+    };
+    $('editorStage').setPointerCapture(event.pointerId);
+  });
+
+  $('editorStage').addEventListener('pointermove', (event) => {
+    if (!editorCtx || !editorDrag || editorDrag.id !== event.pointerId) return;
+    const dx = event.clientX - editorDrag.startX;
+    const dy = event.clientY - editorDrag.startY;
+    const nx = editorDrag.originX - (dx / editorDrag.width) * 100;
+    const ny = editorDrag.originY - (dy / editorDrag.height) * 100;
+    editorCtx.frame.x = Math.min(100, Math.max(0, nx));
+    editorCtx.frame.y = Math.min(100, Math.max(0, ny));
+    paintEditor();
+  });
+
+  const endEditorDrag = (event) => {
+    if (!editorDrag || editorDrag.id !== event.pointerId) return;
+    editorDrag = null;
+  };
+  $('editorStage').addEventListener('pointerup', endEditorDrag);
+  $('editorStage').addEventListener('pointercancel', endEditorDrag);
+
+  $('editorStage').addEventListener(
+    'wheel',
+    (event) => {
+      if (!editorCtx) return;
+      event.preventDefault();
+      const next = editorCtx.frame.zoom + (event.deltaY < 0 ? 6 : -6);
+      editorCtx.frame.zoom = Math.min(300, Math.max(100, next));
+      paintEditor();
+    },
+    { passive: false }
+  );
+
+  /* ── avatar adjust buttons ──────────────────────────────────────────── */
+
+  function adjustAvatar(which) {
+    const src = which === 'settings' ? draftAvatar : draftAvatar;
+    if (!src) {
+      toast('Upload a profile image first.', 'error');
+      return;
+    }
+    openEditor({
+      src,
+      title: 'Adjust profile picture',
+      zoom: draftFrame.zoom,
+      x: draftFrame.x,
+      y: draftFrame.y,
+      onApply(frame) {
+        draftFrame = frame;
+        if (which === 'settings') {
+          paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
+          $('profileSaved').textContent = 'Unsaved';
+        } else {
+          paintAvatar($('setupAvatar'), draftAvatar, setupName.value || setupDisplay.value, draftFrame);
+        }
+        toast('Framing applied.');
+      },
+    });
+  }
+
+  $('adjustAvatar').addEventListener('click', () => adjustAvatar('setup'));
+  $('adjustAvatar2').addEventListener('click', () => adjustAvatar('settings'));
+
+  /* ── theme picker ───────────────────────────────────────────────────── */
+
+  document.querySelectorAll('#themeGrid .theme').forEach((btn) => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.theme, true));
+  });
+
+  /* ── website background ─────────────────────────────────────────────── */
+
+  $('pickBg').addEventListener('click', () => $('bgFile').click());
+
+  $('bgFile').addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const data = await prepareUpload(file, 2560, false, 14 * 1024 * 1024);
+      state.background = data;
+      state.bgZoom = 100;
+      state.bgX = 50;
+      state.bgY = 50;
+      applyBackground(state.background, { zoom: 100, x: 50, y: 50 });
+      syncBackgroundUI();
+      pushAppearance(true);
+      toast('Background updated.');
+    } catch (err) {
+      toast(err.message || 'Could not read that image.', 'error');
+    }
+  });
+
+  $('adjustBg').addEventListener('click', () => {
+    if (!state.background) {
+      toast('Upload a background first.', 'error');
+      return;
+    }
+    openEditor({
+      src: state.background,
+      wide: true,
+      title: 'Adjust website background',
+      zoom: state.bgZoom,
+      x: state.bgX,
+      y: state.bgY,
+      onApply(frame) {
+        state.bgZoom = frame.zoom;
+        state.bgX = frame.x;
+        state.bgY = frame.y;
+        applyBackground(state.background, frame);
+        syncBackgroundUI();
+        pushAppearance(false);
+      },
+    });
+  });
+
+  $('clearBg').addEventListener('click', () => {
+    state.background = '';
+    state.bgZoom = 100;
+    state.bgX = 50;
+    state.bgY = 50;
+    applyBackground('', null);
+    syncBackgroundUI();
+    send({ t: 'appearance', background: '', bgZoom: 100, bgX: 50, bgY: 50 });
+    toast('Background removed.');
+  });
+
+  /* ── webhooks ───────────────────────────────────────────────────────── */
+
+  function webhookSampleUrl() {
+    return state.webhooks.length ? state.webhooks[0].url : 'https://crossroadsv1.onrender.com/api/webhook/<token>';
+  }
+
+  function refreshWebhookSample() {
+    const pre = $('webhookSample');
+    if (!pre) return;
+    pre.textContent =
+      `curl -X POST "${webhookSampleUrl()}" \\\n` +
+      `  -H "Content-Type: application/json" \\\n` +
+      `  -d '{"title":"hello","body":"data from my script"}'`;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        () => true,
+        () => false
+      );
+    }
+    return Promise.resolve(false);
+  }
+
+  function renderWebhooks() {
+    const list = $('webhookList');
+    if (!list) return;
+    list.textContent = '';
+
+    if (!state.webhooks.length) {
+      const empty = document.createElement('p');
+      empty.className = 'webhook-empty';
+      empty.textContent = 'No webhooks yet. Create one to POST entries from your own code.';
+      list.appendChild(empty);
+    }
+
+    state.webhooks.forEach((hook) => {
+      const item = document.createElement('div');
+      item.className = 'webhook-item';
+
+      const top = document.createElement('div');
+      top.className = 'webhook-item__top';
+      const label = document.createElement('span');
+      label.className = 'webhook-item__label';
+      label.textContent = hook.label || 'webhook';
+      const date = document.createElement('span');
+      date.className = 'webhook-item__date';
+      date.textContent = hook.createdAt ? dateOf(hook.createdAt) : '';
+      top.append(label, date);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'webhook-item__del';
+      del.title = 'Delete webhook';
+      del.setAttribute('aria-label', 'Delete webhook');
+      del.innerHTML =
+        '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3.5h10M5 3.5V2h4v1.5M3.5 3.5l.8 8.5h5.4l.8-8.5"/></svg>';
+      del.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete this webhook?',
+          text: 'Any script posting to this URL will stop working immediately.',
+          okLabel: 'Delete webhook',
+        });
+        if (ok) send({ t: 'webhook-del', token: hook.token });
+      });
+      top.appendChild(del);
+
+      const row = document.createElement('div');
+      row.className = 'webhook-item__url';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.readOnly = true;
+      input.value = hook.url;
+      input.setAttribute('aria-label', 'Webhook URL');
+      input.addEventListener('focus', () => input.select());
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn btn--quiet btn--sm';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', async () => {
+        const ok = await copyText(hook.url);
+        toast(ok ? 'Webhook URL copied.' : 'Select the URL and copy it manually.', ok ? undefined : 'error');
+      });
+      row.append(input, copy);
+
+      item.append(top, row);
+      list.appendChild(item);
+    });
+
+    refreshWebhookSample();
+  }
+
+  $('webhookCreate').addEventListener('click', () => {
+    const label = ($('webhookLabel').value || '').trim();
+    send({ t: 'webhook-create', label });
+    $('webhookLabel').value = '';
+  });
+
+  $('webhookLabel').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      $('webhookCreate').click();
+    }
+  });
+
+  $('webhookToggle').addEventListener('click', () => {
+    const body = $('webhookBody');
+    const open = body.hidden;
+    body.hidden = !open;
+    $('webhookToggle').textContent = open ? 'Hide' : 'Show';
+    $('webhookToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  $('webhookCopySample').addEventListener('click', async () => {
+    const ok = await copyText($('webhookSample').textContent);
+    toast(ok ? 'Sample copied.' : 'Select the sample and copy it manually.', ok ? undefined : 'error');
+  });
+
 
   /* ───────────────────────────────── boot ────────────────────────────── */
 

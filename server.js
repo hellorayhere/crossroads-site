@@ -12,6 +12,7 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
 
 const LIMITS = {
   username: 15,
@@ -22,20 +23,94 @@ const LIMITS = {
   doxBody: 6000,
   avatar: 25 * 1024 * 1024,
   media: 25 * 1024 * 1024,
+  background: 25 * 1024 * 1024,
   reply: 160,
   messages: 400,
   doxes: 250,
+  webhooks: 20,
+  webhookLabel: 40,
 };
 
 const TOMBSTONE_MS = 2 * 60 * 1000;
 
+const THEMES = ['ember', 'black', 'midnight', 'forest', 'violet'];
+const DEFAULT_THEME = 'ember';
+
+/* ------------------------------------------------------------- purge list --
+ * The owner asked for a batch of throwaway test messages and the synthetic
+ * accounts that produced them to be removed. We keep the identifiers here so
+ * the cleanup is applied on boot, on every merge and on every save. That way
+ * a deploy overlap (an old instance still holding the test rows in memory)
+ * can never resurrect them. Real accounts are never touched — matching is by
+ * immutable uid, not by username.
+ */
+const PURGE_MESSAGE_IDS = new Set([
+  '2710c60ad815f918e6',
+  '454d794cb8fd46b181',
+  '2dcc88b1a0eb37b1cb',
+  'fb2e48c61080ad8a63',
+  '9a38d20ce7b8494393',
+  '3ef3dc86359a89e7e2',
+  '5532ea7bd5bc15104b',
+  'ca21ae0182e9e67f3b',
+  '1f7a2ff4d36ab151c7',
+  'ee4d4baae42d71d7f1',
+  '46b1b3b02b33b441a8',
+  '0799bc897635ec91b6',
+  '6b6ad93bfa756c6ff9',
+]);
+
+const PURGE_ACCOUNT_UIDS = new Set([
+  '799eeaa73539fa754f', // alpha5
+  '993c9893e851935ab9', // bravo5
+  '3746ddd96ab7bc6fb7', // alpha2739
+  '9e40b53e195a6639e8', // bravo2739
+  '44f2e18cc4f61099a0', // alpha3616
+  '08a9d3ef72aff3c780', // bravo3616
+  'c6bb2fb7b6a01dbabc', // alpha7172
+  '3a3dd94504da039268', // bravo7172
+  'e4ddb66d70d5de4eaa', // durable1
+  '50378c5b67007c40a5', // prod1
+  '5f2b78a0ca3460e905', // alpha3937
+  'af851e9d2470660dfd', // bravo3937
+  '5a8fb6d193452e6ac6', // alpha9642
+  'bd6ec093c79bb4819b', // bravo9642
+]);
+
 /* ---------------------------------------------------------------- state -- */
 
-let state = { messages: [], doxes: [], accounts: {}, sessions: {} };
+let state = { messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {} };
+
+function sanitizeState(target) {
+  if (!target || typeof target !== 'object') return { removed: 0 };
+  if (!Array.isArray(target.messages)) target.messages = [];
+  if (!Array.isArray(target.doxes)) target.doxes = [];
+  if (!target.accounts || typeof target.accounts !== 'object') target.accounts = {};
+  if (!target.sessions || typeof target.sessions !== 'object') target.sessions = {};
+  if (!target.webhooks || typeof target.webhooks !== 'object') target.webhooks = {};
+
+  const before = target.messages.length;
+  target.messages = target.messages.filter((m) => m && !PURGE_MESSAGE_IDS.has(m.id));
+
+  for (const key of Object.keys(target.accounts)) {
+    const acc = target.accounts[key];
+    if (!acc || PURGE_ACCOUNT_UIDS.has(acc.uid)) delete target.accounts[key];
+  }
+  for (const tokenKey of Object.keys(target.sessions)) {
+    if (!target.accounts[target.sessions[tokenKey]]) delete target.sessions[tokenKey];
+  }
+  const owners = new Set(Object.values(target.accounts).map((a) => a.uid));
+  for (const tokenKey of Object.keys(target.webhooks)) {
+    const hook = target.webhooks[tokenKey];
+    if (!hook || !owners.has(hook.uid)) delete target.webhooks[tokenKey];
+  }
+  return { removed: before - target.messages.length };
+}
 
 /* Everything is mirrored to durable storage (a private GitHub repo) because
    Render's free tier wipes the local disk on every deploy and restart. */
 function persist() {
+  sanitizeState(state);
   storage.save(() => state);
 }
 
@@ -43,7 +118,7 @@ function persist() {
    running while the new one boots) can never drop messages or accounts. */
 function mergeStates(local, remote) {
   const merged = {
-    messages: [], doxes: [], accounts: {}, sessions: {},
+    messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {},
   };
   const byId = (a, b) => (a.at || 0) - (b.at || 0);
 
@@ -61,6 +136,8 @@ function mergeStates(local, remote) {
 
   merged.accounts = { ...(remote.accounts || {}), ...(local.accounts || {}) };
   merged.sessions = { ...(remote.sessions || {}), ...(local.sessions || {}) };
+  merged.webhooks = { ...(remote.webhooks || {}), ...(local.webhooks || {}) };
+  sanitizeState(merged);
   return merged;
 }
 
@@ -68,6 +145,7 @@ function mergeStates(local, remote) {
 
 const uid = () => crypto.randomBytes(9).toString('hex');
 const token = () => crypto.randomBytes(24).toString('hex');
+const webhookToken = () => crypto.randomBytes(12).toString('hex');
 
 const clean = (value, max) => {
   if (typeof value !== 'string') return '';
@@ -81,6 +159,12 @@ const USERNAME_RE = /^[a-zA-Z0-9._-]{2,15}$/;
 
 function usernameKey(name) {
   return String(name || '').toLowerCase();
+}
+
+function clampNum(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
 }
 
 function hashPassword(password, salt) {
@@ -107,6 +191,15 @@ function publicProfile(account) {
     displayName: account.displayName || '',
     name: account.displayName || account.username,
     avatar: storage.present(account.avatar || ''),
+    avatarZoom: account.avatarZoom || 100,
+    avatarX: account.avatarX == null ? 50 : account.avatarX,
+    avatarY: account.avatarY == null ? 50 : account.avatarY,
+    theme: THEMES.includes(account.theme) ? account.theme : DEFAULT_THEME,
+    background: storage.present(account.background || ''),
+    bgZoom: account.bgZoom || 100,
+    bgX: account.bgX == null ? 50 : account.bgX,
+    bgY: account.bgY == null ? 50 : account.bgY,
+    createdAt: account.createdAt || 0,
   };
 }
 
@@ -122,6 +215,19 @@ function accountByToken(value) {
   const key = state.sessions[value];
   if (!key) return null;
   return state.accounts[key] || null;
+}
+
+function webhookUrl(value) {
+  return `${PUBLIC_URL}/api/webhook/${value}`;
+}
+
+function publicWebhook(hook) {
+  return {
+    token: hook.token,
+    label: hook.label || '',
+    createdAt: hook.createdAt || 0,
+    url: webhookUrl(hook.token),
+  };
 }
 
 /* ------------------------------------------------------------- sockets -- */
@@ -151,6 +257,9 @@ function online() {
         displayName: acc.displayName || '',
         name: acc.displayName || acc.username,
         avatar: storage.present(acc.avatar || ''),
+        avatarZoom: acc.avatarZoom || 100,
+        avatarX: acc.avatarX == null ? 50 : acc.avatarX,
+        avatarY: acc.avatarY == null ? 50 : acc.avatarY,
         joinedAt: meta.joinedAt,
         connections: 1,
       });
@@ -190,12 +299,19 @@ function presentDox(entry) {
   return { ...entry, avatar: storage.present(entry.avatar || '') };
 }
 
-function snapshot() {
+function snapshot(account) {
+  const hooks = account
+    ? Object.values(state.webhooks || {})
+        .filter((h) => h.uid === account.uid)
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+        .map(publicWebhook)
+    : [];
   return {
     t: 'state',
     messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
+    webhooks: hooks,
     limits: LIMITS,
   };
 }
@@ -208,10 +324,28 @@ function rateLimited(meta) {
   return false;
 }
 
+/* --------------------------------------------------------- webhook rate -- */
+
+const webhookHits = new Map();
+function webhookLimited(tokenValue) {
+  const now = Date.now();
+  const hits = (webhookHits.get(tokenValue) || []).filter((t) => now - t < 60000);
+  if (hits.length >= 60) return true;
+  hits.push(now);
+  webhookHits.set(tokenValue, hits);
+  return false;
+}
+
 /* --------------------------------------------------------------- routes -- */
 
 app.get('/healthz', (_req, res) =>
-  res.json({ ok: true, clients: sockets.size, durable: storage.enabled, store: storage.enabled ? storage.repo : '' })
+  res.json({
+    ok: true,
+    clients: sockets.size,
+    durable: storage.enabled,
+    store: storage.enabled ? storage.repo : '',
+    build: '6.0.0',
+  })
 );
 
 app.post('/api/username-check', (req, res) => {
@@ -219,7 +353,7 @@ app.post('/api/username-check', (req, res) => {
   if (!USERNAME_RE.test(username)) {
     return res.json({
       available: false,
-      reason: '2–15 characters. Letters, numbers, dot, dash or underscore.',
+      reason: '2\u201315 characters. Letters, numbers, dot, dash or underscore.',
     });
   }
   const taken = Boolean(state.accounts[usernameKey(username)]);
@@ -235,7 +369,7 @@ app.post('/api/register', async (req, res) => {
   if (avatar) avatar = await storage.ingest(avatar);
 
   if (!USERNAME_RE.test(username)) {
-    return res.status(400).json({ error: 'Username must be 2–15 characters, letters, numbers, dot, dash or underscore.' });
+    return res.status(400).json({ error: 'Username must be 2\u201315 characters, letters, numbers, dot, dash or underscore.' });
   }
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password needs at least 6 characters.' });
@@ -255,6 +389,14 @@ app.post('/api/register', async (req, res) => {
     salt,
     hash,
     avatar,
+    avatarZoom: clampNum(body.avatarZoom, 100, 300, 100),
+    avatarX: clampNum(body.avatarX, 0, 100, 50),
+    avatarY: clampNum(body.avatarY, 0, 100, 50),
+    theme: THEMES.includes(body.theme) ? body.theme : DEFAULT_THEME,
+    background: '',
+    bgZoom: 100,
+    bgX: 50,
+    bgY: 50,
     createdAt: Date.now(),
   };
   state.accounts[usernameKey(username)] = account;
@@ -297,11 +439,88 @@ app.get('/api/me', (req, res) => {
   res.json({ profile: publicProfile(account) });
 });
 
+/* ---- webhook ingest (called from the user's own code) ------------------ */
+
+function cors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Max-Age', '86400');
+}
+
+app.options('/api/webhook/:token', (_req, res) => {
+  cors(res);
+  res.status(204).end();
+});
+
+app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' }), (req, res) => {
+  cors(res);
+  const key = String(req.params.token || '');
+  const hook = state.webhooks[key];
+  if (!hook) return res.status(404).json({ ok: false, error: 'Unknown webhook.' });
+  if (webhookLimited(key)) return res.status(429).json({ ok: false, error: 'Too many requests.' });
+
+  let payload = req.body;
+  if (Buffer.isBuffer(payload)) {
+    const text = payload.toString('utf8');
+    if (!text) payload = {};
+    else {
+      try {
+        payload = JSON.parse(text);
+      } catch (_) {
+        payload = text;
+      }
+    }
+  }
+  if (payload == null) payload = {};
+
+  const owner = accountByUid(hook.uid) || {};
+  let title = '';
+  let bodyText = '';
+  if (payload && typeof payload === 'object') {
+    title = clean(payload.title || payload.subject || payload.name || '', LIMITS.doxTitle);
+    const candidate =
+      payload.body !== undefined ? payload.body
+      : payload.message !== undefined ? payload.message
+      : payload.content !== undefined ? payload.content
+      : payload.text !== undefined ? payload.text
+      : payload.data;
+    if (typeof candidate === 'string') bodyText = candidate;
+    else if (candidate !== undefined) bodyText = JSON.stringify(candidate, null, 2);
+    else bodyText = JSON.stringify(payload, null, 2);
+  } else if (typeof payload === 'string') {
+    bodyText = payload;
+  }
+  bodyText = clean(bodyText, LIMITS.doxBody);
+  if (bodyText.length < 2) bodyText = '(empty payload)';
+
+  const entry = {
+    id: uid(),
+    uid: hook.uid,
+    username: owner.username || '',
+    name: owner.displayName || owner.username || 'Webhook',
+    avatar: owner.avatar || '',
+    avatarZoom: owner.avatarZoom || 100,
+    avatarX: owner.avatarX == null ? 50 : owner.avatarX,
+    avatarY: owner.avatarY == null ? 50 : owner.avatarY,
+    title: title || (hook.label ? `Webhook \u00b7 ${hook.label}` : 'Webhook payload'),
+    body: bodyText,
+    at: Date.now(),
+    source: 'webhook',
+    webhook: hook.label || '',
+  };
+  state.doxes.push(entry);
+  if (state.doxes.length > LIMITS.doxes) state.doxes = state.doxes.slice(-LIMITS.doxes);
+  persist();
+  broadcast({ t: 'dox', entry: presentDox(entry) });
+  res.json({ ok: true, id: entry.id });
+});
+
 app.get('/blob/:id', async (req, res) => {
   try {
     const buffer = await storage.readBlob(req.params.id);
     if (!buffer) return res.status(404).end();
-    res.setHeader('Content-Type', 'image/*');
+    res.setHeader('Content-Type', sniffImageType(buffer));
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.send(buffer);
   } catch (err) {
@@ -309,6 +528,15 @@ app.get('/blob/:id', async (req, res) => {
     res.status(500).end();
   }
 });
+
+function sniffImageType(buffer) {
+  if (!buffer || buffer.length < 4) return 'application/octet-stream';
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) return 'image/gif';
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'image/png';
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg';
+  if (buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return 'application/octet-stream';
+}
 
 app.use(express.static(path.join(ROOT, 'site'), { extensions: ['html'], maxAge: '1h' }));
 
@@ -337,7 +565,7 @@ wss.on('connection', (ws) => {
       meta.account = account;
       meta.uid = account.uid;
       meta.joinedAt = Date.now();
-      send(ws, { ...snapshot(), you: publicProfile(account) });
+      send(ws, { ...snapshot(account), you: publicProfile(account) });
       broadcast({ t: 'presence', online: online() });
       return;
     }
@@ -357,7 +585,7 @@ wss.on('connection', (ws) => {
       if (typeof msg.username === 'string' && msg.username.trim()) {
         const next = clean(msg.username, LIMITS.username);
         if (!USERNAME_RE.test(next)) {
-          send(ws, { t: 'error', message: 'Username must be 2–15 characters.' });
+          send(ws, { t: 'error', message: 'Username must be 2\u201315 characters.' });
           return;
         }
         if (usernameKey(next) !== usernameKey(account.username)) {
@@ -380,6 +608,9 @@ wss.on('connection', (ws) => {
       } else if (msg.avatar === '') {
         account.avatar = '';
       }
+      if (msg.avatarZoom !== undefined) account.avatarZoom = clampNum(msg.avatarZoom, 100, 300, account.avatarZoom || 100);
+      if (msg.avatarX !== undefined) account.avatarX = clampNum(msg.avatarX, 0, 100, account.avatarX == null ? 50 : account.avatarX);
+      if (msg.avatarY !== undefined) account.avatarY = clampNum(msg.avatarY, 0, 100, account.avatarY == null ? 50 : account.avatarY);
 
       state.accounts[usernameKey(username)] = account;
       persist();
@@ -388,6 +619,86 @@ wss.on('connection', (ws) => {
       broadcast({ t: 'profile', ...profile });
       broadcast({ t: 'presence', online: online() });
       send(ws, { t: 'profile-ok', profile });
+      return;
+    }
+
+    /* ---- avatar framing only (no re-upload) ---- */
+    if (msg.t === 'avatar-frame') {
+      account.avatarZoom = clampNum(msg.zoom, 100, 300, account.avatarZoom || 100);
+      account.avatarX = clampNum(msg.x, 0, 100, account.avatarX == null ? 50 : account.avatarX);
+      account.avatarY = clampNum(msg.y, 0, 100, account.avatarY == null ? 50 : account.avatarY);
+      persist();
+      const profile = publicProfile(account);
+      broadcast({ t: 'profile', ...profile });
+      broadcast({ t: 'presence', online: online() });
+      send(ws, { t: 'profile-ok', profile });
+      return;
+    }
+
+    /* ---- theme ---- */
+    if (msg.t === 'theme') {
+      const theme = THEMES.includes(msg.theme) ? msg.theme : DEFAULT_THEME;
+      account.theme = theme;
+      persist();
+      send(ws, { t: 'theme-ok', theme });
+      return;
+    }
+
+    /* ---- website background ---- */
+    if (msg.t === 'appearance') {
+      if (typeof msg.background === 'string' && msg.background.startsWith('data:')) {
+        if (msg.background.length > LIMITS.background * 1.4) {
+          send(ws, { t: 'error', message: 'That background is larger than 25 MB.' });
+          return;
+        }
+        if (!isDataImage(msg.background)) {
+          send(ws, { t: 'error', message: 'Background must be a PNG, JPG, WEBP or GIF.' });
+          return;
+        }
+        account.background = await storage.ingest(msg.background);
+      } else if (msg.background === '') {
+        account.background = '';
+      }
+      if (msg.bgZoom !== undefined) account.bgZoom = clampNum(msg.bgZoom, 100, 300, account.bgZoom || 100);
+      if (msg.bgX !== undefined) account.bgX = clampNum(msg.bgX, 0, 100, account.bgX == null ? 50 : account.bgX);
+      if (msg.bgY !== undefined) account.bgY = clampNum(msg.bgY, 0, 100, account.bgY == null ? 50 : account.bgY);
+      persist();
+      send(ws, {
+        t: 'appearance-ok',
+        background: storage.present(account.background || ''),
+        bgZoom: account.bgZoom || 100,
+        bgX: account.bgX == null ? 50 : account.bgX,
+        bgY: account.bgY == null ? 50 : account.bgY,
+      });
+      return;
+    }
+
+    /* ---- webhooks ---- */
+    if (msg.t === 'webhook-create') {
+      const mine = Object.values(state.webhooks).filter((h) => h.uid === account.uid);
+      if (mine.length >= LIMITS.webhooks) {
+        send(ws, { t: 'error', message: `You can have up to ${LIMITS.webhooks} webhooks.` });
+        return;
+      }
+      const key = webhookToken();
+      const hook = {
+        token: key,
+        uid: account.uid,
+        label: clean(msg.label, LIMITS.webhookLabel) || `hook-${mine.length + 1}`,
+        createdAt: Date.now(),
+      };
+      state.webhooks[key] = hook;
+      persist();
+      send(ws, { t: 'webhook-created', webhook: publicWebhook(hook) });
+      return;
+    }
+
+    if (msg.t === 'webhook-del') {
+      const hook = state.webhooks[msg.token];
+      if (!hook || hook.uid !== account.uid) return;
+      delete state.webhooks[msg.token];
+      persist();
+      send(ws, { t: 'webhook-deleted', token: msg.token });
       return;
     }
 
@@ -411,7 +722,7 @@ wss.on('connection', (ws) => {
     }
 
     if (rateLimited(meta)) {
-      send(ws, { t: 'error', message: 'Slow down — too many actions.' });
+      send(ws, { t: 'error', message: 'Slow down \u2014 too many actions.' });
       return;
     }
 
@@ -422,7 +733,7 @@ wss.on('connection', (ws) => {
       if (media) media = await storage.ingest(media);
       if (!text && !media) return;
 
-      /* optional reply — snapshot the quoted line so it survives edits */
+      /* optional reply \u2014 snapshot the quoted line so it survives edits */
       let reply = null;
       if (typeof msg.replyTo === 'string' && msg.replyTo) {
         const target = state.messages.find((m) => m.id === msg.replyTo);
@@ -442,6 +753,9 @@ wss.on('connection', (ws) => {
         username: account.username,
         name: account.displayName || account.username,
         avatar: account.avatar || '',
+        avatarZoom: account.avatarZoom || 100,
+        avatarX: account.avatarX == null ? 50 : account.avatarX,
+        avatarY: account.avatarY == null ? 50 : account.avatarY,
         text,
         media,
         reply,
@@ -495,9 +809,13 @@ wss.on('connection', (ws) => {
         username: account.username,
         name: account.displayName || account.username,
         avatar: account.avatar || '',
+        avatarZoom: account.avatarZoom || 100,
+        avatarX: account.avatarX == null ? 50 : account.avatarX,
+        avatarY: account.avatarY == null ? 50 : account.avatarY,
         title: title || 'Untitled entry',
         body,
         at: Date.now(),
+        source: 'manual',
       };
       state.doxes.push(entry);
       if (state.doxes.length > LIMITS.doxes) state.doxes = state.doxes.slice(-LIMITS.doxes);
@@ -550,6 +868,13 @@ setInterval(() => {
   }
 }, 25000);
 
+/* Keep the purge list authoritative even if an old instance pushes stale
+   state during a deploy overlap. */
+setInterval(() => {
+  const result = sanitizeState(state);
+  if (result && result.removed > 0) persist();
+}, 20000);
+
 server.on('request', app);
 
 /* ---------------------------------------------------------------- boot -- */
@@ -559,6 +884,10 @@ async function migrateInlineImages() {
   for (const account of Object.values(state.accounts)) {
     if (account.avatar && account.avatar.startsWith('data:')) {
       account.avatar = await storage.ingest(account.avatar);
+      changed = true;
+    }
+    if (account.background && account.background.startsWith('data:')) {
+      account.background = await storage.ingest(account.background);
       changed = true;
     }
   }
@@ -585,6 +914,11 @@ async function boot() {
   });
   await storage.ensureRepo();
   state = await storage.load();
+  const result = sanitizeState(state);
+  if (result && result.removed > 0) {
+    console.log(`purged ${result.removed} test message(s) and their test profiles`);
+    persist();
+  }
   server.listen(PORT, () => {
     console.log(`crossroads listening on ${PORT}`);
     console.log(`durable storage: ${storage.enabled ? storage.repo : 'local disk only'}`);

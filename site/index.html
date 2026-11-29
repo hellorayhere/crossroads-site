@@ -10,11 +10,17 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0c0e'/%3E%3Ctext x='32' y='41' font-family='monospace' font-size='18' font-weight='600' fill='%23c3ccc6' text-anchor='middle'%3Eshhh%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="v6.css" />
+<link rel="icon" href="favicon.ico" sizes="any" />
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
 <script src="https://sites.super.myninja.ai/_assets/ninja-daytona-script.js"></script>
 </head>
 <body class="is-locked">
 
+<div class="site-bg" id="siteBg" aria-hidden="true"><div class="site-bg__scrim"></div></div>
 <div class="grain" aria-hidden="true"></div>
 
 <!-- ══════════════════════════════════════════ AUTH ══════════════════════════════════════════ -->
@@ -67,7 +73,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 4.0.0</span>
+      <span class="auth__foot-item">Build 6.0.0</span>
     </div>
   </div>
 
@@ -111,6 +117,7 @@
             <div class="avatar-row__actions">
               <div class="avatar-row__buttons">
                 <button type="button" class="btn btn--ghost" id="pickAvatar">Upload image</button>
+                <button type="button" class="btn btn--quiet" id="adjustAvatar">Adjust</button>
                 <button type="button" class="btn btn--quiet" id="clearAvatar">Remove</button>
               </div>
               <p class="hint">PNG, JPG, WEBP or GIF up to 25 MB. Animated GIFs keep playing.</p>
@@ -378,6 +385,31 @@
             </div>
           </div>
         </div>
+
+        <div class="webhooks" id="webhooks">
+          <div class="webhooks__head">
+            <div class="webhooks__intro">
+              <h3>Webhooks</h3>
+              <p>Send data from your own code straight into Doxes.</p>
+            </div>
+            <button type="button" class="btn btn--ghost btn--sm" id="webhookToggle" aria-expanded="true">Hide</button>
+          </div>
+          <div class="webhooks__body" id="webhookBody">
+            <div class="webhook-create">
+              <input class="input" id="webhookLabel" maxlength="40" placeholder="Label (e.g. script-01)" aria-label="Webhook label" />
+              <button type="button" class="btn btn--solid btn--sm" id="webhookCreate">Create webhook</button>
+            </div>
+            <div class="webhook-list" id="webhookList"></div>
+            <div class="webhook-doc">
+              <div class="webhook-doc__head">
+                <span>Send from your code</span>
+                <button type="button" class="webhook-doc__copy" id="webhookCopySample">Copy</button>
+              </div>
+              <pre id="webhookSample">curl -X POST &lt;your webhook URL&gt; -H "Content-Type: application/json" -d '{"title":"hello","body":"data from my script"}'</pre>
+            </div>
+          </div>
+        </div>
+
         <div class="doxes" id="doxList"></div>
       </div>
     </section>
@@ -417,6 +449,7 @@
               <div class="avatar-row__actions">
                 <div class="avatar-row__buttons">
                   <button type="button" class="btn btn--ghost" id="pickAvatar2">Upload image</button>
+                  <button type="button" class="btn btn--quiet" id="adjustAvatar2">Adjust</button>
                   <button type="button" class="btn btn--quiet" id="clearAvatar2">Remove</button>
                 </div>
                 <p class="hint">PNG, JPG, WEBP or GIF up to 25 MB. Animated GIFs keep playing.</p>
@@ -441,6 +474,55 @@
               <button type="submit" class="btn btn--solid" id="profileSave">Save changes</button>
             </div>
           </form>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h3>Appearance</h3>
+            <span class="pill pill--soft" id="themeSaved">Saved</span>
+          </div>
+          <div class="card__body">
+            <div class="label-row">
+              <label>Colour theme</label>
+              <span class="label-meta" id="themeName">Ember</span>
+            </div>
+            <div class="themes" id="themeGrid" role="radiogroup" aria-label="Colour theme">
+              <button type="button" class="theme is-active" data-theme="ember" role="radio" aria-checked="true">
+                <span class="theme__swatch theme__swatch--ember"></span><span class="theme__label">Ember</span>
+              </button>
+              <button type="button" class="theme" data-theme="black" role="radio" aria-checked="false">
+                <span class="theme__swatch theme__swatch--black"></span><span class="theme__label">Black</span>
+              </button>
+              <button type="button" class="theme" data-theme="midnight" role="radio" aria-checked="false">
+                <span class="theme__swatch theme__swatch--midnight"></span><span class="theme__label">Midnight</span>
+              </button>
+              <button type="button" class="theme" data-theme="forest" role="radio" aria-checked="false">
+                <span class="theme__swatch theme__swatch--forest"></span><span class="theme__label">Forest</span>
+              </button>
+              <button type="button" class="theme" data-theme="violet" role="radio" aria-checked="false">
+                <span class="theme__swatch theme__swatch--violet"></span><span class="theme__label">Violet</span>
+              </button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="label-row">
+              <label>Website background</label>
+              <span class="label-meta" id="bgState">None</span>
+            </div>
+            <div class="bg-row">
+              <div class="bg-thumb" id="bgThumb"><span>No background</span></div>
+              <div class="bg-row__actions">
+                <div class="avatar-row__buttons">
+                  <button type="button" class="btn btn--ghost" id="pickBg">Upload image / GIF</button>
+                  <button type="button" class="btn btn--quiet" id="adjustBg">Adjust</button>
+                  <button type="button" class="btn btn--quiet" id="clearBg">Remove</button>
+                </div>
+                <p class="hint">PNG, JPG, WEBP or GIF up to 25 MB. A soft scrim keeps every label readable.</p>
+              </div>
+              <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -549,6 +631,34 @@
     <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
   </button>
   <img id="lightboxImg" alt="Attachment" />
+</div>
+
+<div class="editor" id="editor" hidden>
+  <div class="editor__card" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="editor__head">
+      <h3 class="editor__title" id="editorTitle">Adjust image</h3>
+      <button type="button" class="editor__close" id="editorClose" aria-label="Close">
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
+      </button>
+    </div>
+    <div class="editor__stage" id="editorStage">
+      <img class="editor__img" id="editorImg" alt="Image preview" />
+      <div class="editor__frame" aria-hidden="true"></div>
+    </div>
+    <div class="editor__tools">
+      <div class="editor__zoom">
+        <span>Zoom</span>
+        <input type="range" id="editorZoom" min="100" max="300" step="1" value="100" aria-label="Zoom" />
+        <span class="editor__zoomval" id="editorZoomVal">100%</span>
+      </div>
+      <div class="editor__actions">
+        <button type="button" class="btn btn--quiet btn--sm" id="editorReset">Reset</button>
+        <button type="button" class="btn btn--quiet btn--sm" id="editorCancel">Cancel</button>
+        <button type="button" class="btn btn--solid btn--sm" id="editorApply">Apply</button>
+      </div>
+    </div>
+    <p class="hint editor__hint">Drag the image to reposition · use the slider to zoom</p>
+  </div>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>

@@ -161,7 +161,7 @@ let pushTimer = null;
 let dirty = null;
 
 function emptyState() {
-  return { messages: [], doxes: [], accounts: {}, sessions: {} };
+  return { messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {} };
 }
 
 function normalise(raw) {
@@ -171,6 +171,7 @@ function normalise(raw) {
   base.doxes = Array.isArray(raw.doxes) ? raw.doxes : [];
   base.accounts = raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
   base.sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {};
+  base.webhooks = raw.webhooks && typeof raw.webhooks === 'object' ? raw.webhooks : {};
   return base;
 }
 
