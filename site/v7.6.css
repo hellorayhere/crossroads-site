@@ -8,81 +8,79 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ───────────────────────────────────────────────────────────────────────────
-   1. Mini profile — wider canvas, bigger type, names on one line
+   1. Mini profile — wide canvas, display name + handle on one line
    ─────────────────────────────────────────────────────────────────────────── */
 
 #profileCard .profilecard__card {
-  width: min(820px, calc(100vw - 32px));
-  max-height: min(92vh, 900px);
-  border-radius: 20px;
-  padding: 0 0 26px;
+  width: min(980px, calc(100vw - 32px));
+  max-height: min(92vh, 940px);
+  border-radius: 22px;
+  padding: 0 0 30px;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 #profileCard .profilecard__banner {
   position: relative;
-  height: 210px;
+  height: 246px;
   margin: 0;
   border-radius: 0;
 }
 
+/* Soft floor on the banner so the avatar edge and close button always read. */
+#profileCard .profilecard__banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 46%, rgba(0, 0, 0, 0.36) 100%);
+  pointer-events: none;
+}
+
 #profileCard .profilecard__top {
   align-items: flex-end;
-  gap: 20px;
-  padding: 0 30px;
-  margin-top: -38px;
+  gap: 22px;
+  padding: 0 34px;
+  margin-top: -46px;
 }
 
 #profileCard .profilecard__avatar {
-  width: 108px;
-  height: 108px;
-  border-radius: 26px;
+  width: 118px;
+  height: 118px;
+  border-radius: 28px;
   border-width: 4px;
-  font-size: 30px;
+  font-size: 33px;
 }
 
-/* Handle and display name sit side by side on one baseline. `flex-wrap` is
-   the safety net: if both are long the display name drops to a second line
-   instead of ever overlapping the handle. */
+/* Display name leads, handle follows — one row, one baseline, one type style.
+   `flex-wrap` is the safety net: if both are long the handle drops to a second
+   line instead of ever overlapping the display name. */
 #profileCard .profilecard__ident {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: 2px 14px;
   min-width: 0;
-  padding-bottom: 8px;
+  padding-bottom: 10px;
 }
 
+/* Both names share the exact same family, size, weight and colour, so the line
+   reads as one label. No outline, no pill, no bold. */
+#profileCard .profilecard__display,
 #profileCard .profilecard__handle {
-  font-size: 32px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
   margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-family: var(--sans);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--pc-ink, var(--text));
   min-width: 0;
   max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-#profileCard .profilecard__handle.is-solo {
-  font-size: 34px;
-}
-
-#profileCard .profilecard__display {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
-  padding: 3px 11px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 550;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  color: var(--pc-ink, var(--text-2));
-  background: var(--pc-surface, var(--panel-2));
-  border: 1px solid var(--pc-line, var(--line));
   overflow-wrap: anywhere;
 }
 
@@ -90,9 +88,13 @@
   display: none;
 }
 
+#profileCard .profilecard__handle.is-solo {
+  font-size: 32px;
+}
+
 #profileCard .profilecard__bio {
-  margin: 20px 30px 0;
-  padding: 15px 17px;
+  margin: 22px 34px 0;
+  padding: 16px 18px;
   border-radius: 14px;
   font-size: 14px;
   line-height: 1.65;
@@ -100,43 +102,48 @@
 
 #profileCard .profilecard__stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 14px 30px 0;
+  gap: 12px;
+  margin: 14px 34px 0;
 }
 
 #profileCard .profilecard__stat {
-  gap: 5px;
-  padding: 14px 16px;
-  border-radius: 13px;
+  gap: 6px;
+  padding: 15px 17px;
+  border-radius: 14px;
 }
 
 #profileCard .profilecard__stat-k {
   font-size: 9px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.11em;
 }
 
 #profileCard .profilecard__stat-v {
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.35;
 }
 
 #profileCard .profilecard__stat-v--mono {
-  font-size: 12px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
 }
 
+/* Action bar sits behind a hairline so the card has a clear bottom third. */
 #profileCard .profilecard__actions {
   gap: 10px;
-  margin: 20px 30px 0;
+  margin: 26px 34px 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--pc-line, var(--line-2));
 }
 
 #profileCard .profilecard__actions .btn {
-  min-height: 42px;
+  min-height: 44px;
   font-size: 13px;
-  padding: 0 18px;
+  padding: 0 20px;
+  border-radius: 10px;
 }
 
 #profileCard .profilecard__note {
-  margin: 14px 30px 0;
+  margin: 14px 34px 0;
   font-size: 12px;
 }
 
@@ -387,95 +394,109 @@ body.is-compact .msg__video {
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
-   4. Mobile pass for the enlarged profile
+   4. Mobile pass for the wide profile
    ─────────────────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1024px) {
+  #profileCard .profilecard__card { width: calc(100vw - 24px); }
+  #profileCard .profilecard__banner { height: 206px; }
+  #profileCard .profilecard__top { padding: 0 26px; margin-top: -40px; }
+  #profileCard .profilecard__avatar { width: 102px; height: 102px; border-radius: 24px; font-size: 28px; }
+  #profileCard .profilecard__display,
+  #profileCard .profilecard__handle { font-size: 26px; }
+  #profileCard .profilecard__handle.is-solo { font-size: 28px; }
+  #profileCard .profilecard__bio,
+  #profileCard .profilecard__stats,
+  #profileCard .profilecard__actions,
+  #profileCard .profilecard__note { margin-left: 26px; margin-right: 26px; }
+}
 
 @media (max-width: 860px) {
   #profileCard .profilecard__card {
     width: calc(100vw - 20px);
     max-height: 92vh;
+    border-radius: 18px;
   }
-  #profileCard .profilecard__banner { height: 168px; }
+  #profileCard .profilecard__banner { height: 178px; }
   #profileCard .profilecard__top {
-    gap: 14px;
-    padding: 0 18px;
-    margin-top: -26px;
+    gap: 16px;
+    padding: 0 20px;
+    margin-top: -32px;
   }
   #profileCard .profilecard__avatar {
-    width: 84px;
-    height: 84px;
-    border-radius: 20px;
-    font-size: 23px;
+    width: 90px;
+    height: 90px;
+    border-radius: 22px;
+    font-size: 25px;
   }
-  #profileCard .profilecard__handle { font-size: 26px; }
-  #profileCard .profilecard__handle.is-solo { font-size: 28px; }
-  #profileCard .profilecard__display {
-    font-size: 12px;
-    padding: 3px 10px;
-  }
+  #profileCard .profilecard__display,
+  #profileCard .profilecard__handle { font-size: 23px; }
+  #profileCard .profilecard__handle.is-solo { font-size: 25px; }
   #profileCard .profilecard__bio,
   #profileCard .profilecard__stats,
   #profileCard .profilecard__actions,
   #profileCard .profilecard__note {
-    margin-left: 18px;
-    margin-right: 18px;
+    margin-left: 20px;
+    margin-right: 20px;
   }
   #profileCard .profilecard__bio { font-size: 13.5px; }
+  #profileCard .profilecard__actions { padding-top: 20px; margin-top: 22px; }
 }
 
 @media (max-width: 560px) {
-  #profileCard .profilecard__banner { height: 142px; }
+  #profileCard .profilecard__card { border-radius: 16px; padding-bottom: 22px; }
+  #profileCard .profilecard__banner { height: 150px; }
   #profileCard .profilecard__top {
     flex-direction: column;
     align-items: flex-start;
-    gap: 9px;
-    padding: 0 14px;
-    margin-top: -34px;
+    gap: 10px;
+    padding: 0 16px;
+    margin-top: -38px;
   }
   #profileCard .profilecard__avatar {
-    width: 70px;
-    height: 70px;
-    border-radius: 17px;
-    font-size: 19px;
+    width: 76px;
+    height: 76px;
+    border-radius: 19px;
+    font-size: 21px;
     border-width: 3px;
   }
   #profileCard .profilecard__ident {
-    gap: 4px 8px;
+    gap: 2px 10px;
     padding-bottom: 0;
   }
-  #profileCard .profilecard__handle { font-size: 21px; }
-  #profileCard .profilecard__handle.is-solo { font-size: 23px; }
-  #profileCard .profilecard__display {
-    font-size: 11px;
-    padding: 2px 9px;
-  }
+  #profileCard .profilecard__display,
+  #profileCard .profilecard__handle { font-size: 20px; letter-spacing: -0.02em; }
+  #profileCard .profilecard__handle.is-solo { font-size: 22px; }
   #profileCard .profilecard__bio,
   #profileCard .profilecard__stats,
   #profileCard .profilecard__actions,
   #profileCard .profilecard__note {
-    margin-left: 14px;
-    margin-right: 14px;
+    margin-left: 16px;
+    margin-right: 16px;
   }
   #profileCard .profilecard__bio {
-    margin-top: 14px;
-    padding: 12px 13px;
+    margin-top: 16px;
+    padding: 13px 14px;
     font-size: 13px;
   }
   #profileCard .profilecard__stats {
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 9px;
   }
   #profileCard .profilecard__stat {
-    padding: 11px 12px;
+    padding: 12px 13px;
+    border-radius: 12px;
   }
   #profileCard .profilecard__stat-v { font-size: 12.5px; }
+  #profileCard .profilecard__stat-v--mono { font-size: 10.5px; }
   #profileCard .profilecard__actions {
-    margin-top: 14px;
+    margin-top: 18px;
+    padding-top: 16px;
     gap: 8px;
   }
   #profileCard .profilecard__actions .btn {
     flex: 1 1 46%;
-    min-height: 38px;
+    min-height: 40px;
     font-size: 12px;
     padding: 0 12px;
   }
@@ -484,9 +505,13 @@ body.is-compact .msg__video {
 @media (max-width: 400px) {
   #profileCard .profilecard__stats {
     grid-template-columns: 1fr 1fr;
-    gap: 7px;
+    gap: 8px;
   }
   #profileCard .profilecard__stat-v { font-size: 11.5px; }
+  #profileCard .profilecard__stat-v--mono { font-size: 9.5px; }
+  #profileCard .profilecard__display,
+  #profileCard .profilecard__handle { font-size: 18px; }
+  #profileCard .profilecard__handle.is-solo { font-size: 20px; }
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
