@@ -18,7 +18,8 @@ const LIMITS = {
   username: 15,
   display: 24,
   password: 72,
-  text: 2000,
+  text: 50,
+  dm: 50,
   bio: 280,
   doxTitle: 80,
   doxBody: 6000,
@@ -29,6 +30,7 @@ const LIMITS = {
   banner: 25 * 1024 * 1024,
   reply: 160,
   messages: 400,
+  dms: 5000,
   doxes: 250,
   webhooks: 20,
   webhookLabel: 40,
@@ -89,15 +91,23 @@ const PURGE_DOX_IDS = new Set([
 
 /* ---------------------------------------------------------------- state -- */
 
-let state = { messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {} };
+let state = { messages: [], dms: [], doxes: [], accounts: {}, sessions: {}, webhooks: {}, blocks: {} };
 
 function sanitizeState(target) {
   if (!target || typeof target !== 'object') return { removed: 0 };
   if (!Array.isArray(target.messages)) target.messages = [];
+  if (!Array.isArray(target.dms)) target.dms = [];
   if (!Array.isArray(target.doxes)) target.doxes = [];
   if (!target.accounts || typeof target.accounts !== 'object') target.accounts = {};
   if (!target.sessions || typeof target.sessions !== 'object') target.sessions = {};
   if (!target.webhooks || typeof target.webhooks !== 'object') target.webhooks = {};
+  if (!target.blocks || typeof target.blocks !== 'object') target.blocks = {};
+
+  target.dms = target.dms.filter((m) => m && m.id && m.from && m.to);
+  for (const key of Object.keys(target.blocks)) {
+    if (!Array.isArray(target.blocks[key])) delete target.blocks[key];
+    else target.blocks[key] = target.blocks[key].filter((v) => typeof v === 'string');
+  }
 
   const before = target.messages.length;
   const doxBefore = target.doxes.length;
@@ -133,7 +143,7 @@ function persist() {
    running while the new one boots) can never drop messages or accounts. */
 function mergeStates(local, remote) {
   const merged = {
-    messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {},
+    messages: [], dms: [], doxes: [], accounts: {}, sessions: {}, webhooks: {}, blocks: {},
   };
   const byId = (a, b) => (a.at || 0) - (b.at || 0);
 
@@ -149,9 +159,19 @@ function mergeStates(local, remote) {
   }
   merged.doxes = [...doxes.values()].sort(byId).slice(-LIMITS.doxes);
 
+  const dms = new Map();
+  for (const entry of [...(remote.dms || []), ...(local.dms || [])]) {
+    if (entry && entry.id) dms.set(entry.id, entry);
+  }
+  merged.dms = [...dms.values()].sort(byId).slice(-LIMITS.dms);
+
   merged.accounts = { ...(remote.accounts || {}), ...(local.accounts || {}) };
   merged.sessions = { ...(remote.sessions || {}), ...(local.sessions || {}) };
   merged.webhooks = { ...(remote.webhooks || {}), ...(local.webhooks || {}) };
+  merged.blocks = { ...(remote.blocks || {}) };
+  for (const key of Object.keys(local.blocks || {})) {
+    merged.blocks[key] = [...new Set([...(merged.blocks[key] || []), ...(local.blocks[key] || [])])];
+  }
   sanitizeState(merged);
   return merged;
 }
@@ -332,6 +352,22 @@ function presentMessage(entry) {
   return { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
 }
 
+function presentDm(entry) {
+  return { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+}
+
+function sendToUid(uidValue, payload) {
+  for (const [socket, meta] of sockets.entries()) {
+    if (meta.account && meta.account.uid === uidValue) send(socket, payload);
+  }
+}
+
+function blockedBetween(a, b) {
+  const ab = state.blocks[a] || [];
+  const ba = state.blocks[b] || [];
+  return ab.includes(b) || ba.includes(b);
+}
+
 function presentDox(entry) {
   return { ...entry, avatar: storage.present(entry.avatar || '') };
 }
@@ -346,6 +382,10 @@ function snapshot(account) {
   return {
     t: 'state',
     messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
+    dms: account
+      ? state.dms.filter((m) => m.from === account.uid || m.to === account.uid).slice(-LIMITS.dms).map(presentDm)
+      : [],
+    blocks: account ? state.blocks[account.uid] || [] : [],
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     webhooks: hooks,
@@ -593,6 +633,120 @@ app.get('/api/profile/:uid', (req, res) => {
   if (!account) return res.status(404).json({ error: 'No such member.' });
   res.setHeader('Cache-Control', 'no-store');
   res.json(publicProfile(account));
+});
+
+/* Resolve an @handle to a profile so mentions can open a card even when the
+ * person is offline. */
+app.get('/api/profile-name/:username', (req, res) => {
+  const account = state.accounts[usernameKey(req.params.username)];
+  if (!account) return res.status(404).json({ error: 'No such member.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(publicProfile(account));
+});
+
+/* ---------------------------------------------------------- link previews -- */
+
+const previewCache = new Map();
+const PREVIEW_TTL = 30 * 60 * 1000;
+
+function decodeEntities(value) {
+  return String(value || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/&#x2F;/g, '/');
+}
+
+function metaContent(html, keys) {
+  for (const key of keys) {
+    const re = new RegExp(
+      `<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`,
+      'i'
+    );
+    const alt = new RegExp(
+      `<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`,
+      'i'
+    );
+    const match = html.match(re) || html.match(alt);
+    if (match && match[1]) return decodeEntities(match[1]).trim();
+  }
+  return '';
+}
+
+app.get('/api/link-preview', async (req, res) => {
+  const raw = typeof req.query.url === 'string' ? req.query.url : '';
+  let target;
+  try {
+    target = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch (_) {
+    return res.status(400).json({ error: 'Invalid URL.' });
+  }
+  if (!/^https?:$/.test(target.protocol)) return res.status(400).json({ error: 'Invalid URL.' });
+  const host = target.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host === '::1' ||
+    host.endsWith('.internal')
+  ) {
+    return res.status(400).json({ error: 'That host is not allowed.' });
+  }
+
+  const key = target.href;
+  const cached = previewCache.get(key);
+  if (cached && Date.now() - cached.at < PREVIEW_TTL) return res.json(cached.data);
+
+  const fallback = {
+    url: key,
+    site: target.hostname.replace(/^www\./i, ''),
+    title: target.hostname.replace(/^www\./i, ''),
+    description: '',
+    image: '',
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const response = await fetch(key, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; CrossroadsPreview/1.0)',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    });
+    clearTimeout(timer);
+    if (!response.ok) throw new Error('status ' + response.status);
+    const type = response.headers.get('content-type') || '';
+    if (!/text\/html|application\/xhtml/i.test(type)) {
+      previewCache.set(key, { at: Date.now(), data: fallback });
+      return res.json(fallback);
+    }
+    const html = (await response.text()).slice(0, 250000);
+    const title =
+      metaContent(html, ['og:title', 'twitter:title']) ||
+      decodeEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim() ||
+      fallback.title;
+    const description = metaContent(html, ['og:description', 'twitter:description', 'description']).slice(0, 260);
+    let image = metaContent(html, ['og:image', 'twitter:image', 'og:image:url']);
+    if (image && !/^https?:\/\//i.test(image)) {
+      try { image = new URL(image, key).href; } catch (_) { image = ''; }
+    }
+    const site = metaContent(html, ['og:site_name']) || fallback.site;
+    const data = { url: key, site: site.slice(0, 60), title: title.slice(0, 160), description, image };
+    previewCache.set(key, { at: Date.now(), data });
+    if (previewCache.size > 500) previewCache.delete(previewCache.keys().next().value);
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json(data);
+  } catch (_) {
+    previewCache.set(key, { at: Date.now(), data: fallback });
+    res.json(fallback);
+  }
 });
 
 app.get('/blob/:id', async (req, res) => {
@@ -915,6 +1069,81 @@ wss.on('connection', (ws) => {
       entry.media = '';
       persist();
       broadcast({ t: 'msg-del', id: entry.id, deletedAt: entry.deletedAt });
+      return;
+    }
+
+    /* ---- direct messages ---- */
+    if (msg.t === 'dm') {
+      const to = typeof msg.to === 'string' ? accountByUid(msg.to) : null;
+      if (!to || to.uid === account.uid) {
+        send(ws, { t: 'error', message: 'That member could not be found.' });
+        return;
+      }
+      if (blockedBetween(account.uid, to.uid)) {
+        send(ws, { t: 'error', message: 'This conversation is blocked.' });
+        return;
+      }
+      const text = clean(msg.text, LIMITS.dm);
+      let media = isDataMedia(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
+      const mediaKind = media ? (isDataVideo(media) ? 'video' : 'image') : '';
+      if (media) media = await storage.ingest(media);
+      if (!text && !media) return;
+
+      const entry = {
+        id: uid(),
+        from: account.uid,
+        to: to.uid,
+        fromName: account.displayName || account.username,
+        fromUsername: account.username,
+        fromAvatar: account.avatar || '',
+        fromAvatarZoom: account.avatarZoom || 100,
+        fromAvatarX: account.avatarX == null ? 50 : account.avatarX,
+        fromAvatarY: account.avatarY == null ? 50 : account.avatarY,
+        toName: to.displayName || to.username,
+        toUsername: to.username,
+        toAvatar: to.avatar || '',
+        toAvatarZoom: to.avatarZoom || 100,
+        toAvatarX: to.avatarX == null ? 50 : to.avatarX,
+        toAvatarY: to.avatarY == null ? 50 : to.avatarY,
+        text,
+        media,
+        mediaKind,
+        at: Date.now(),
+        deleted: false,
+        deletedAt: 0,
+      };
+      state.dms.push(entry);
+      if (state.dms.length > LIMITS.dms) state.dms = state.dms.slice(-LIMITS.dms);
+      persist();
+      const payload = { t: 'dm', message: presentDm(entry) };
+      sendToUid(account.uid, payload);
+      sendToUid(to.uid, payload);
+      return;
+    }
+
+    if (msg.t === 'dm-del') {
+      const entry = state.dms.find((m) => m.id === msg.id);
+      if (!entry || entry.from !== account.uid || entry.deleted) return;
+      entry.deleted = true;
+      entry.deletedAt = Date.now();
+      entry.text = '';
+      entry.media = '';
+      persist();
+      const payload = { t: 'dm-del', id: entry.id, deletedAt: entry.deletedAt };
+      sendToUid(entry.from, payload);
+      sendToUid(entry.to, payload);
+      return;
+    }
+
+    if (msg.t === 'dm-block') {
+      const target = typeof msg.uid === 'string' ? accountByUid(msg.uid) : null;
+      if (!target || target.uid === account.uid) return;
+      const list = new Set(state.blocks[account.uid] || []);
+      if (msg.blocked) list.add(target.uid);
+      else list.delete(target.uid);
+      state.blocks[account.uid] = [...list];
+      persist();
+      send(ws, { t: 'dm-blocks', blocks: state.blocks[account.uid] });
       return;
     }
 

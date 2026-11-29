@@ -37,6 +37,8 @@
     webhooks: [],
     createdAt: 0,
     messages: [],
+    dms: [],
+    blocks: [],
     doxes: [],
     online: [],
     ready: false,
@@ -62,6 +64,48 @@
   let nameTimer = null;
   let settingsNameTimer = null;
   let settingsNameOk = true;
+
+  /* ── direct messages ── */
+  const LS_DM_OPEN = 'crossroads.dmOpen';
+  const LS_DM_UNREAD = 'crossroads.dmUnread';
+  let dmOpen = [];
+  let dmUnread = {};
+  let dmActive = '';
+  let dmPeerCache = {};
+  let pendingDmMedia = '';
+  let pendingDmMediaKind = '';
+  let dmPickerQuery = '';
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
+    if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
+  } catch (_) {}
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_DM_UNREAD) || '{}');
+    if (raw && typeof raw === 'object') dmUnread = raw;
+  } catch (_) {}
+
+  function saveDmState() {
+    try {
+      localStorage.setItem(LS_DM_OPEN, JSON.stringify(dmOpen));
+      localStorage.setItem(LS_DM_UNREAD, JSON.stringify(dmUnread));
+    } catch (_) {}
+  }
+
+  /* ── boot loader ── */
+  function showBoot(text) {
+    const el = $('boot');
+    if (!el) return;
+    if (text) $('bootStatus').textContent = text;
+    el.hidden = false;
+    document.body.classList.add('is-booting');
+  }
+
+  function hideBoot() {
+    const el = $('boot');
+    if (el) el.hidden = true;
+    document.body.classList.remove('is-booting');
+    document.documentElement.classList.remove('is-restoring');
+  }
 
   /* ───────────────────────────── utilities ───────────────────────────── */
 
@@ -293,6 +337,9 @@
     });
 
     ws.addEventListener('close', () => {
+      if (!state.ready && $('boot') && !$('boot').hidden) {
+        $('bootStatus').textContent = 'Connection lost — retrying…';
+      }
       retry += 1;
       const delay = Math.min(8000, 700 * 2 ** Math.min(retry, 4));
       reconnectTimer = setTimeout(connect, delay);
@@ -331,6 +378,8 @@
       case 'state': {
         state.ready = true;
         state.messages = msg.messages || [];
+        state.dms = Array.isArray(msg.dms) ? msg.dms : [];
+        state.blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
@@ -340,6 +389,48 @@
         });
         renderAll();
         renderWebhooks();
+        renderDms();
+        hideBoot();
+        break;
+      }
+
+      case 'dm': {
+        const m = msg.message;
+        if (!m) break;
+        state.dms.push(m);
+        if (state.dms.length > 5000) state.dms.shift();
+        const peer = m.from === state.uid ? m.to : m.from;
+        if (!dmOpen.includes(peer)) {
+          dmOpen.push(peer);
+          saveDmState();
+        }
+        if (peer !== dmActive) {
+          dmUnread[peer] = (dmUnread[peer] || 0) + 1;
+          saveDmState();
+          if (m.from !== state.uid) chime();
+        }
+        renderDms();
+        if (peer === dmActive) renderDmThread({ scroll: true });
+        break;
+      }
+
+      case 'dm-del': {
+        const m = state.dms.find((x) => x.id === msg.id);
+        if (m) {
+          m.deleted = true;
+          m.deletedAt = msg.deletedAt || Date.now();
+          m.text = '';
+          m.media = '';
+          renderDms();
+          renderDmThread();
+        }
+        break;
+      }
+
+      case 'dm-blocks': {
+        state.blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
+        renderDms();
+        renderDmThread();
         break;
       }
 
@@ -537,6 +628,7 @@
 
   function showScreen(which) {
     document.documentElement.classList.remove('is-restoring');
+    if (which !== 'app') hideBoot();
     $('screenAuth').hidden = which !== 'auth';
     $('screenSetup').hidden = which !== 'setup';
     $('app').hidden = which !== 'app';
@@ -794,6 +886,7 @@
       }
     });
     if (name === 'chatroom') renderChat({ scroll: true });
+    if (name === 'dms') renderDms();
     if (name === 'doxes') renderDoxes();
     if (name === 'members') renderMembers();
     if (name === 'settings') fillSettings();
@@ -1008,7 +1101,7 @@
       note.textContent = 'Removing shortly';
       text.appendChild(note);
     } else {
-      appendLinkified(text, m.text);
+      appendRichText(text, m.text);
     }
 
     if (m.reply && !m.deleted) {
@@ -1049,6 +1142,15 @@
         img.loading = 'lazy';
         img.addEventListener('click', () => openLightbox(m.media));
         body.appendChild(img);
+      }
+    }
+
+    if (!m.deleted) {
+      const url = firstUrl(m.text || '');
+      if (url) attachEmbed(body, url);
+      if (state.username) {
+        const ping = new RegExp('@' + state.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-zA-Z0-9_.-])', 'i');
+        if (ping.test(m.text || '')) row.classList.add('msg--mentioned');
       }
     }
 
@@ -1107,7 +1209,7 @@
     wrap.className = 'msg__edit';
     const area = document.createElement('textarea');
     area.value = m.text;
-    area.maxLength = 2000;
+    area.maxLength = 50;
     const actions = document.createElement('div');
     actions.className = 'msg__edit-actions';
 
@@ -1157,12 +1259,128 @@
     input.style.height = Math.min(input.scrollHeight, 160) + 'px';
   }
 
+  /* ── @mention autocomplete ── */
+  const mentionPop = $('mentionPop');
+  const mention = { active: false, start: 0, query: '', index: 0, items: [] };
+
+  function closeMentionPop() {
+    mention.active = false;
+    mention.items = [];
+    mention.index = 0;
+    if (mentionPop) {
+      mentionPop.hidden = true;
+      mentionPop.textContent = '';
+    }
+  }
+
+  function renderMentionPop() {
+    if (!mentionPop) return;
+    mentionPop.textContent = '';
+    mention.items.forEach((u, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mention-pop__item' + (i === mention.index ? ' is-active' : '');
+      const av = document.createElement('span');
+      av.className = 'avatar avatar--xs';
+      paintAvatar(av, u.avatar, u.name || u.username, { zoom: u.avatarZoom, x: u.avatarX, y: u.avatarY });
+      const nm = document.createElement('span');
+      nm.className = 'mention-pop__name';
+      nm.textContent = u.name || u.username;
+      const hd = document.createElement('span');
+      hd.className = 'mention-pop__handle';
+      hd.textContent = '@' + u.username;
+      btn.append(av, nm, hd);
+      btn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        insertMention(u);
+      });
+      mentionPop.appendChild(btn);
+    });
+    mentionPop.hidden = false;
+  }
+
+  function updateMentionPop() {
+    if (!mentionPop) return;
+    const pos = input.selectionStart || 0;
+    const upto = input.value.slice(0, pos);
+    const match = /(^|\s)@([a-zA-Z0-9_.-]*)$/.exec(upto);
+    if (!match) {
+      closeMentionPop();
+      return;
+    }
+    const query = match[2].toLowerCase();
+    const items = state.online
+      .filter((u) => u.uid !== state.uid)
+      .filter((u) => {
+        const un = (u.username || '').toLowerCase();
+        const nm = (u.name || '').toLowerCase();
+        return !query || un.startsWith(query) || nm.startsWith(query);
+      })
+      .slice(0, 6);
+    if (!items.length) {
+      closeMentionPop();
+      return;
+    }
+    mention.active = true;
+    mention.start = pos - match[2].length - 1;
+    mention.query = query;
+    mention.items = items;
+    if (mention.index >= items.length) mention.index = 0;
+    renderMentionPop();
+  }
+
+  function insertMention(u) {
+    if (!u) return;
+    const pos = input.selectionStart || input.value.length;
+    const before = input.value.slice(0, mention.start);
+    const after = input.value.slice(pos);
+    const handle = '@' + u.username + ' ';
+    input.value = before + handle + after;
+    const caret = (before + handle).length;
+    input.selectionStart = input.selectionEnd = caret;
+    closeMentionPop();
+    resizeInput();
+    $('composerCount').textContent = `${input.value.length} / 50`;
+    input.focus();
+  }
+
   input.addEventListener('input', () => {
     resizeInput();
-    $('composerCount').textContent = `${input.value.length} / 2000`;
+    $('composerCount').textContent = `${input.value.length} / 50`;
+    updateMentionPop();
+  });
+
+  input.addEventListener('click', updateMentionPop);
+
+  input.addEventListener('blur', () => {
+    setTimeout(closeMentionPop, 120);
   });
 
   input.addEventListener('keydown', (event) => {
+    if (mention.active) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        mention.index = (mention.index + 1) % mention.items.length;
+        renderMentionPop();
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        mention.index = (mention.index - 1 + mention.items.length) % mention.items.length;
+        renderMentionPop();
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        insertMention(mention.items[mention.index]);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMentionPop();
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && prefs.enter) {
       event.preventDefault();
       submitMessage();
@@ -1170,6 +1388,23 @@
   });
 
   $('sendBtn').addEventListener('click', submitMessage);
+
+  /* ── "/" focuses the composer from anywhere on the page ── */
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+    const el = document.activeElement;
+    const tag = el ? el.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
+    if ($('app').hidden) return;
+    event.preventDefault();
+    const dmsOpen = !$('panel-dms').hidden;
+    if (dmsOpen && dmActive && !$('dmInput').disabled) {
+      $('dmInput').focus();
+    } else {
+      activate('chatroom');
+      input.focus();
+    }
+  });
 
   const replyBar = $('replyBar');
 
@@ -1214,7 +1449,7 @@
     preview.classList.remove('is-video');
     clearReply();
     resizeInput();
-    $('composerCount').textContent = '0 / 2000';
+    $('composerCount').textContent = '0 / 50';
   }
 
   $('attachBtn').addEventListener('click', () => $('mediaFile').click());
@@ -1321,6 +1556,583 @@
 
   /* ─────────────────────────────── doxes ─────────────────────────────── */
 
+  /* ══════════════════════════════════════════════════════════════════════
+     DIRECT MESSAGES
+     ══════════════════════════════════════════════════════════════════════ */
+
+  const dmMessagesEl = $('dmMessages');
+
+  function dmPeerId(m) {
+    if (!m) return '';
+    return m.from === state.uid ? m.to : m.from;
+  }
+
+  function peerFromMessage(m) {
+    const uidValue = dmPeerId(m);
+    return {
+      uid: uidValue,
+      name: m.from === state.uid ? m.toName : m.fromName,
+      username: m.from === state.uid ? m.toUsername : m.fromUsername,
+      avatar: m.from === state.uid ? m.toAvatar : m.fromAvatar,
+      avatarZoom: m.from === state.uid ? m.toAvatarZoom : m.fromAvatarZoom,
+      avatarX: m.from === state.uid ? m.toAvatarX : m.fromAvatarX,
+      avatarY: m.from === state.uid ? m.toAvatarY : m.fromAvatarY,
+    };
+  }
+
+  function dmPeerInfo(uidValue) {
+    if (!uidValue) return { uid: '', name: 'Unknown', username: 'unknown', avatar: '' };
+    const live = findMember(uidValue);
+    if (live) {
+      dmPeerCache[uidValue] = { ...(dmPeerCache[uidValue] || {}), ...live };
+      return dmPeerCache[uidValue];
+    }
+    if (dmPeerCache[uidValue]) return dmPeerCache[uidValue];
+    const last = [...state.dms].reverse().find((m) => dmPeerId(m) === uidValue);
+    if (last) {
+      const p = peerFromMessage(last);
+      dmPeerCache[uidValue] = p;
+      return p;
+    }
+    return { uid: uidValue, name: uidValue.slice(0, 6), username: uidValue.slice(0, 6), avatar: '' };
+  }
+
+  function ensurePeer(uidValue) {
+    if (!uidValue) return Promise.resolve(null);
+    const live = findMember(uidValue);
+    if (live) return Promise.resolve(live);
+    return fetch('/api/profile/' + encodeURIComponent(uidValue), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((fresh) => {
+        if (fresh) {
+          dmPeerCache[uidValue] = { ...(dmPeerCache[uidValue] || {}), ...fresh, uid: uidValue };
+          if (dmActive === uidValue) renderDmThread();
+          renderDms();
+        }
+        return fresh;
+      })
+      .catch(() => null);
+  }
+
+  function dmConversations() {
+    const map = new Map();
+    state.dms.forEach((m) => {
+      if (!m || m.deleted) return;
+      const peer = dmPeerId(m);
+      if (!peer) return;
+      const existing = map.get(peer);
+      if (!existing || (m.at || 0) > (existing.at || 0)) map.set(peer, m);
+    });
+    /* Keep explicitly-opened but still-empty conversations visible. */
+    dmOpen.forEach((uidValue) => {
+      if (uidValue && !map.has(uidValue)) map.set(uidValue, null);
+    });
+    return [...map.entries()]
+      .map(([uidValue, last]) => ({ uid: uidValue, last }))
+      .sort((a, b) => ((b.last && b.last.at) || 0) - ((a.last && a.last.at) || 0));
+  }
+
+  function dmPreview(m) {
+    if (!m) return 'No messages yet';
+    if (m.deleted) return 'Message deleted';
+    const text = (m.text || '').trim();
+    if (text) return text;
+    if (m.media) return m.mediaKind === 'video' ? 'Video attachment' : 'Image attachment';
+    return 'No messages yet';
+  }
+
+  function dmShortTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    if (sameDay) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    const diff = (now - d) / 86400000;
+    if (diff < 7) return d.toLocaleDateString([], { weekday: 'short' });
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  function dmDayLabel(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return 'Today';
+    const y = new Date(now.getTime() - 86400000);
+    if (d.toDateString() === y.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  }
+
+  function renderDms() {
+    const list = $('dmList');
+    if (!list) return;
+    const query = (($('dmSearch') && $('dmSearch').value) || '').trim().toLowerCase();
+    list.textContent = '';
+
+    const convos = dmConversations().filter((c) => {
+      if (!query) return true;
+      const p = dmPeerInfo(c.uid);
+      return (
+        (p.name || '').toLowerCase().includes(query) ||
+        (p.username || '').toLowerCase().includes(query)
+      );
+    });
+
+    if (!convos.length) {
+      const empty = document.createElement('li');
+      empty.className = 'dm__list-empty';
+      empty.textContent = query ? 'No conversations match.' : 'No conversations yet — start one.';
+      list.appendChild(empty);
+    }
+
+    convos.forEach((c) => {
+      const peer = dmPeerInfo(c.uid);
+      const li = document.createElement('li');
+      li.className = 'dm__item' + (c.uid === dmActive ? ' is-active' : '') + (isBlocked(c.uid) ? ' is-blocked' : '');
+      li.dataset.uid = c.uid;
+
+      const av = document.createElement('span');
+      av.className = 'avatar avatar--sm dm__item-avatar';
+      paintAvatar(av, peer.avatar, peer.name || peer.username || '?', {
+        zoom: peer.avatarZoom,
+        x: peer.avatarX,
+        y: peer.avatarY,
+      });
+
+      const body = document.createElement('span');
+      body.className = 'dm__item-body';
+      const top = document.createElement('span');
+      top.className = 'dm__item-top';
+      const name = document.createElement('span');
+      name.className = 'dm__item-name';
+      name.textContent = peer.name || peer.username || 'Unknown';
+      const time = document.createElement('span');
+      time.className = 'dm__item-time';
+      time.textContent = c.last ? dmShortTime(c.last.at) : '';
+      top.append(name, time);
+
+      const bottom = document.createElement('span');
+      bottom.className = 'dm__item-bottom';
+      const previewEl = document.createElement('span');
+      previewEl.className = 'dm__item-preview';
+      previewEl.textContent = dmPreview(c.last);
+      bottom.appendChild(previewEl);
+      if (isBlocked(c.uid)) {
+        const blockedTag = document.createElement('span');
+        blockedTag.className = 'dm__item-blocked';
+        blockedTag.textContent = 'blocked';
+        bottom.appendChild(blockedTag);
+      }
+      const unread = dmUnread[c.uid] || 0;
+      if (unread) {
+        const badge = document.createElement('span');
+        badge.className = 'dm__item-unread';
+        badge.textContent = unread > 9 ? '9+' : String(unread);
+        bottom.appendChild(badge);
+      }
+
+      body.append(top, bottom);
+      li.append(av, body);
+
+      li.addEventListener('click', () => openDm(c.uid));
+      li.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openDmContextMenu(c.uid, event.clientX, event.clientY);
+      });
+
+      list.appendChild(li);
+    });
+
+    updateCounts();
+  }
+
+  function openDm(uidValue) {
+    if (!uidValue) return;
+    dmActive = uidValue;
+    dmUnread[uidValue] = 0;
+    saveDmState();
+    if (!dmOpen.includes(uidValue)) {
+      dmOpen.push(uidValue);
+      saveDmState();
+    }
+    activate('dms');
+    $('dmEmpty').hidden = true;
+    $('dmThread').hidden = false;
+    renderDms();
+    renderDmThread({ scroll: true });
+    ensurePeer(uidValue);
+    setTimeout(() => $('dmInput') && $('dmInput').focus(), 60);
+  }
+
+  function closeDm(uidValue) {
+    const target = uidValue || dmActive;
+    if (!target) return;
+    dmOpen = dmOpen.filter((v) => v !== target);
+    delete dmUnread[target];
+    saveDmState();
+    if (dmActive === target) {
+      dmActive = '';
+      $('dmThread').hidden = true;
+      $('dmEmpty').hidden = false;
+    }
+    renderDms();
+    toast('Conversation closed.');
+  }
+
+  function isBlocked(uidValue) {
+    return Array.isArray(state.blocks) && state.blocks.includes(uidValue);
+  }
+
+  function blockPeer(uidValue) {
+    if (!uidValue) return;
+    const blocked = isBlocked(uidValue);
+    send({ t: 'dm-block', uid: uidValue, blocked: !blocked });
+    toast(blocked ? 'Member unblocked.' : 'Member blocked.');
+  }
+
+  function renderDmThread(opts) {
+    const options = opts || {};
+    if (!dmActive) return;
+    const peer = dmPeerInfo(dmActive);
+    paintAvatar($('dmPeerAvatar'), peer.avatar, peer.name || peer.username || '?', {
+      zoom: peer.avatarZoom,
+      x: peer.avatarX,
+      y: peer.avatarY,
+    });
+    $('dmPeerName').textContent = peer.name || peer.username || 'Unknown';
+    $('dmPeerHandle').textContent = '@' + (peer.username || 'unknown');
+
+    const online = Boolean(findMember(dmActive));
+    const status = $('dmPeerStatus');
+    status.textContent = '';
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (online ? '' : ' dot--soft');
+    status.appendChild(dot);
+    status.appendChild(document.createTextNode(online ? 'Online now' : 'Offline'));
+    status.classList.toggle('is-online', online);
+
+    const blocked = isBlocked(dmActive);
+    $('dmBlockBtn').textContent = blocked ? 'Unblock' : 'Block';
+    $('dmBlockBtn').classList.toggle('is-danger', !blocked);
+    $('dmInput').disabled = blocked;
+    $('dmSend').disabled = blocked;
+    $('dmInput').placeholder = blocked ? 'You blocked this member' : 'Message…';
+
+    dmMessagesEl.textContent = '';
+    const thread = state.dms
+      .filter((m) => dmPeerId(m) === dmActive)
+      .sort((a, b) => (a.at || 0) - (b.at || 0));
+
+    if (!thread.length) {
+      const empty = document.createElement('div');
+      empty.className = 'dm__thread-empty';
+      empty.textContent = 'No messages yet. Say hello to ' + (peer.name || peer.username) + '.';
+      dmMessagesEl.appendChild(empty);
+    }
+
+    let lastDay = '';
+    thread.forEach((m) => {
+      const day = dmDayLabel(m.at);
+      if (day !== lastDay) {
+        lastDay = day;
+        const divider = document.createElement('div');
+        divider.className = 'dm__day';
+        divider.textContent = day;
+        dmMessagesEl.appendChild(divider);
+      }
+      dmMessagesEl.appendChild(buildDmMessage(m, peer));
+    });
+
+    if (options.scroll) {
+      requestAnimationFrame(() => {
+        dmMessagesEl.scrollTop = dmMessagesEl.scrollHeight;
+      });
+    }
+  }
+
+  function buildDmMessage(m, peer) {
+    const mine = m.from === state.uid;
+    const row = document.createElement('div');
+    row.className = 'dm__msg' + (mine ? ' dm__msg--mine' : '');
+    row.dataset.id = m.id;
+
+    const av = document.createElement('span');
+    av.className = 'avatar avatar--xs dm__msg-avatar';
+    const who = mine
+      ? { avatar: state.avatar, name: state.name, avatarZoom: state.avatarZoom, avatarX: state.avatarX, avatarY: state.avatarY }
+      : peer;
+    paintAvatar(av, who.avatar, who.name || who.username || '?', {
+      zoom: who.avatarZoom,
+      x: who.avatarX,
+      y: who.avatarY,
+    });
+
+    const body = document.createElement('div');
+    body.className = 'dm__msg-body';
+
+    const head = document.createElement('div');
+    head.className = 'dm__msg-head';
+    const name = document.createElement('span');
+    name.className = 'dm__msg-name';
+    name.textContent = mine ? 'You' : (peer.name || peer.username || 'Unknown');
+    const time = document.createElement('span');
+    time.className = 'dm__msg-time';
+    time.textContent = timeOf(m.at) + (m.editedAt ? ' · edited' : '');
+    head.append(name, time);
+    body.appendChild(head);
+
+    if (m.deleted) {
+      const gone = document.createElement('div');
+      gone.className = 'dm__msg-text is-deleted';
+      gone.textContent = 'This message was deleted.';
+      body.appendChild(gone);
+    } else {
+      if ((m.text || '').trim()) {
+        const text = document.createElement('div');
+        text.className = 'dm__msg-text';
+        appendRichText(text, m.text);
+        body.appendChild(text);
+      }
+      if (m.media) {
+        const isVideo = m.mediaKind === 'video' || /^data:video\//i.test(m.media);
+        if (isVideo) {
+          const video = document.createElement('video');
+          video.className = 'dm__msg-media';
+          video.src = m.media;
+          video.controls = true;
+          video.playsInline = true;
+          video.preload = 'metadata';
+          body.appendChild(video);
+        } else {
+          const img = document.createElement('img');
+          img.className = 'dm__msg-media';
+          img.src = m.media;
+          img.alt = 'Attachment';
+          img.loading = 'lazy';
+          img.addEventListener('click', () => openLightbox(m.media));
+          body.appendChild(img);
+        }
+      }
+      const url = firstUrl(m.text || '');
+      if (url) attachEmbed(body, url);
+    }
+
+    if (mine && !m.deleted) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'dm__msg-del';
+      del.title = 'Delete message';
+      del.setAttribute('aria-label', 'Delete message');
+      del.textContent = 'Delete';
+      del.addEventListener('click', () => send({ t: 'dm-del', id: m.id }));
+      body.appendChild(del);
+    }
+
+    row.append(av, body);
+    return row;
+  }
+
+  function sendDm() {
+    const field = $('dmInput');
+    if (!field || !dmActive) return;
+    const text = field.value.trim();
+    if (!text && !pendingDmMedia) return;
+    if (isBlocked(dmActive)) {
+      toast('You blocked this member. Unblock to send messages.', 'error');
+      return;
+    }
+    if (!send({ t: 'dm', to: dmActive, text, media: pendingDmMedia, mediaKind: pendingDmMediaKind })) return;
+    field.value = '';
+    pendingDmMedia = '';
+    pendingDmMediaKind = '';
+    $('dmCount').textContent = '0 / 50';
+    field.style.height = 'auto';
+    renderDmThread({ scroll: true });
+  }
+
+  /* ── new message picker ── */
+
+  function openDmPicker() {
+    dmPickerQuery = '';
+    if ($('dmPickerSearch')) $('dmPickerSearch').value = '';
+    renderDmPicker();
+    $('dmPicker').hidden = false;
+    setTimeout(() => $('dmPickerSearch') && $('dmPickerSearch').focus(), 60);
+  }
+
+  function closeDmPicker() {
+    $('dmPicker').hidden = true;
+  }
+
+  function renderDmPicker() {
+    const list = $('dmPickerList');
+    if (!list) return;
+    const query = dmPickerQuery.trim().toLowerCase();
+    list.textContent = '';
+    const people = state.online
+      .filter((u) => u.uid !== state.uid)
+      .filter((u) => {
+        if (!query) return true;
+        return (
+          (u.name || '').toLowerCase().includes(query) ||
+          (u.username || '').toLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    $('dmPickerEmpty').hidden = people.length > 0;
+
+    people.forEach((u) => {
+      const li = document.createElement('li');
+      li.className = 'dmpicker__item';
+      const av = document.createElement('span');
+      av.className = 'avatar avatar--sm';
+      paintAvatar(av, u.avatar, u.name || u.username, { zoom: u.avatarZoom, x: u.avatarX, y: u.avatarY });
+      const info = document.createElement('span');
+      info.className = 'dmpicker__item-body';
+      const nm = document.createElement('span');
+      nm.className = 'dmpicker__item-name';
+      nm.textContent = u.name || u.username;
+      const hd = document.createElement('span');
+      hd.className = 'dmpicker__item-handle';
+      hd.textContent = '@' + u.username;
+      info.append(nm, hd);
+      const go = document.createElement('span');
+      go.className = 'dmpicker__item-state';
+      go.textContent = 'Message';
+      li.append(av, info, go);
+      li.addEventListener('click', () => {
+        closeDmPicker();
+        openDm(u.uid);
+      });
+      list.appendChild(li);
+    });
+  }
+
+  /* ── context menu ── */
+
+  function closeCtxMenu() {
+    const menu = $('ctxMenu');
+    if (menu) menu.hidden = true;
+  }
+
+  function showCtxMenu(x, y, items) {
+    const menu = $('ctxMenu');
+    if (!menu) return;
+    menu.textContent = '';
+    items.forEach((item) => {
+      if (item.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'ctxmenu__sep';
+        menu.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ctxmenu__item' + (item.danger ? ' ctxmenu__item--danger' : '');
+      btn.textContent = item.label;
+      btn.addEventListener('click', () => {
+        closeCtxMenu();
+        item.action();
+      });
+      menu.appendChild(btn);
+    });
+    menu.hidden = false;
+    const rect = menu.getBoundingClientRect();
+    const left = Math.min(x, window.innerWidth - rect.width - 8);
+    const top = Math.min(y, window.innerHeight - rect.height - 8);
+    menu.style.left = Math.max(8, left) + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+  }
+
+  function openDmContextMenu(uidValue, x, y) {
+    const peer = dmPeerInfo(uidValue);
+    const blocked = isBlocked(uidValue);
+    const unread = dmUnread[uidValue] || 0;
+    showCtxMenu(x, y, [
+      { label: 'Open conversation', action: () => openDm(uidValue) },
+      {
+        label: unread ? 'Mark as read' : 'Mark as unread',
+        action: () => {
+          dmUnread[uidValue] = unread ? 0 : 1;
+          saveDmState();
+          renderDms();
+        },
+      },
+      { label: 'View profile', action: () => openProfileCard(peer) },
+      { sep: true },
+      { label: blocked ? 'Unblock member' : 'Block member', danger: !blocked, action: () => blockPeer(uidValue) },
+      { label: 'Close conversation', danger: true, action: () => closeDm(uidValue) },
+    ]);
+  }
+
+  /* ── wiring ── */
+
+  if ($('dmNew')) $('dmNew').addEventListener('click', openDmPicker);
+  if ($('dmEmptyNew')) $('dmEmptyNew').addEventListener('click', openDmPicker);
+  if ($('dmPickerClose')) $('dmPickerClose').addEventListener('click', closeDmPicker);
+  if ($('dmPickerScrim')) $('dmPickerScrim').addEventListener('click', closeDmPicker);
+  if ($('dmPickerSearch')) {
+    $('dmPickerSearch').addEventListener('input', (event) => {
+      dmPickerQuery = event.target.value || '';
+      renderDmPicker();
+    });
+  }
+  if ($('dmSearch')) {
+    $('dmSearch').addEventListener('input', renderDms);
+  }
+  if ($('dmSend')) $('dmSend').addEventListener('click', sendDm);
+  if ($('dmInput')) {
+    const dmInput = $('dmInput');
+    dmInput.addEventListener('input', () => {
+      dmInput.style.height = 'auto';
+      dmInput.style.height = Math.min(dmInput.scrollHeight, 120) + 'px';
+      $('dmCount').textContent = `${dmInput.value.length} / 50`;
+    });
+    dmInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendDm();
+      }
+    });
+  }
+  if ($('dmPeer')) {
+    $('dmPeer').addEventListener('click', () => {
+      if (dmActive) openProfileCard(dmPeerInfo(dmActive));
+    });
+  }
+  if ($('dmBlockBtn')) $('dmBlockBtn').addEventListener('click', () => blockPeer(dmActive));
+  if ($('dmCloseBtn')) $('dmCloseBtn').addEventListener('click', () => closeDm(dmActive));
+  if ($('dmAttachBtn')) $('dmAttachBtn').addEventListener('click', () => $('dmFile').click());
+  if ($('dmFile')) {
+    $('dmFile').addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        if (file.type.startsWith('video/')) {
+          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That video is larger than 25 MB.');
+          pendingDmMedia = await readDataUrl(file);
+          pendingDmMediaKind = 'video';
+        } else {
+          pendingDmMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
+          pendingDmMediaKind = 'image';
+        }
+        toast('Attachment ready — press Send.');
+      } catch (err) {
+        toast(err.message || 'That file could not be attached.', 'error');
+      }
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    const menu = $('ctxMenu');
+    if (menu && !menu.hidden && !menu.contains(event.target)) closeCtxMenu();
+  });
+  document.addEventListener('scroll', closeCtxMenu, true);
+  window.addEventListener('resize', closeCtxMenu);
+
   function renderDoxes() {
     const list = $('doxList');
     const query = ($('doxSearch').value || '').trim().toLowerCase();
@@ -1419,16 +2231,32 @@
   const doxBody = $('doxBody');
   const doxTitle = $('doxTitle');
 
-  doxBody.addEventListener('input', () => {
-    $('doxCount').textContent = `${doxBody.value.length} / 6000`;
-    $('submitStatus').textContent = doxBody.value.trim() ? 'Unsaved' : 'Draft';
-  });
+  function syncDoxPreview() {
+    const title = doxTitle.value.trim();
+    const body = doxBody.value;
+    const trimmed = body.trim();
+    $('doxCount').textContent = `${body.length} / 6000`;
+    $('doxPreviewTitle').textContent = title || 'Untitled entry';
+    $('doxPreviewBody').textContent = trimmed || 'Your entry will appear here as you type.';
+    $('doxPreview').classList.toggle('is-empty', !trimmed && !title);
+    $('doxStatWords').textContent = String(trimmed ? trimmed.split(/\s+/).length : 0);
+    $('doxStatChars').textContent = String(body.length);
+    $('doxStatLines').textContent = String(body ? body.split(/\n/).length : 0);
+    $('submitStatus').textContent = trimmed || title ? 'Unsaved' : 'Draft';
+    if (trimmed || title) {
+      $('submitDraftTime').textContent =
+        'Edited ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  }
+
+  doxBody.addEventListener('input', syncDoxPreview);
+  doxTitle.addEventListener('input', syncDoxPreview);
 
   $('doxClear').addEventListener('click', () => {
     doxTitle.value = '';
     doxBody.value = '';
-    $('doxCount').textContent = '0 / 6000';
-    $('submitStatus').textContent = 'Draft';
+    $('submitDraftTime').textContent = 'Not saved yet';
+    syncDoxPreview();
     doxBody.focus();
   });
 
@@ -1444,7 +2272,8 @@
 
     doxTitle.value = '';
     doxBody.value = '';
-    $('doxCount').textContent = '0 / 6000';
+    $('submitDraftTime').textContent = 'Not saved yet';
+    syncDoxPreview();
     $('submitStatus').textContent = 'Submitted';
     toast('Entry submitted — visible in Doxes.');
     activate('doxes');
@@ -1653,9 +2482,12 @@
   function applyPrefs() {
     document.body.classList.toggle('is-compact', prefs.compact);
     document.body.classList.toggle('is-calm', prefs.motion);
-    $('composerHint').textContent = prefs.enter
-      ? 'Enter to send · Shift + Enter for a new line'
-      : 'Enter adds a new line · Use the Send button';
+    const hint = $('composerHint');
+    if (hint) {
+      hint.textContent = prefs.enter
+        ? 'Enter to send · Shift + Enter for a new line'
+        : 'Enter adds a new line · Use the Send button';
+    }
   }
 
   function bindSwitch(id, key, after) {
@@ -1729,7 +2561,35 @@
 
   /* ────────────────────────────── lightbox ───────────────────────────── */
 
+  const lbView = { scale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0, baseX: 0, baseY: 0, moved: false };
+
+  function applyLightboxView() {
+    const img = $('lightboxImg');
+    if (!img) return;
+    img.style.transform = `translate(${lbView.x}px, ${lbView.y}px) scale(${lbView.scale})`;
+    const val = $('lightboxZoomVal');
+    if (val) val.textContent = Math.round(lbView.scale * 100) + '%';
+  }
+
+  function resetLightboxView() {
+    lbView.scale = 1;
+    lbView.x = 0;
+    lbView.y = 0;
+    applyLightboxView();
+  }
+
+  function zoomLightbox(factor) {
+    const next = Math.min(8, Math.max(1, lbView.scale * factor));
+    lbView.scale = next;
+    if (next === 1) {
+      lbView.x = 0;
+      lbView.y = 0;
+    }
+    applyLightboxView();
+  }
+
   function openLightbox(src) {
+    resetLightboxView();
     $('lightboxImg').src = src;
     $('lightbox').hidden = false;
   }
@@ -1737,6 +2597,7 @@
   function closeLightbox() {
     $('lightbox').hidden = true;
     $('lightboxImg').removeAttribute('src');
+    resetLightboxView();
   }
 
   /* ─────────────────────────── linkify + mini profile ─────────────────────────── */
@@ -1755,29 +2616,156 @@
     return [out, tail];
   }
 
-  function appendLinkified(target, value) {
+  const MENTION_RE = /@([a-zA-Z0-9_.-]{2,32})/g;
+  const embedCache = new Map();
+
+  function firstUrl(value) {
+    const text = String(value == null ? '' : value);
+    URL_RE.lastIndex = 0;
+    const m = URL_RE.exec(text);
+    if (!m) return '';
+    const [url] = trimUrl(m[0]);
+    return url ? (/^www\./i.test(url) ? 'https://' + url : url) : '';
+  }
+
+  function openMentionProfile(handle) {
+    if (!handle) return;
+    const live = state.online.find(
+      (u) => (u.username || '').toLowerCase() === handle.toLowerCase()
+    );
+    if (live) {
+      openProfileCard(live);
+      return;
+    }
+    fetch('/api/profile-name/' + encodeURIComponent(handle), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((fresh) => {
+        if (fresh) openProfileCard(fresh);
+        else toast('No member found with @' + handle + '.', 'error');
+      })
+      .catch(() => toast('Could not load that profile.', 'error'));
+  }
+
+  /* Rich text: links become blue anchors, @handles become clickable pings.
+     Built entirely with DOM nodes so message text can never inject markup. */
+  function appendRichText(target, value) {
     const text = String(value == null ? '' : value);
     if (!text) return;
-    let last = 0;
-    URL_RE.lastIndex = 0;
-    let match;
-    while ((match = URL_RE.exec(text))) {
-      const [url, tail] = trimUrl(match[0]);
-      if (!url) continue;
-      if (match.index > last) {
-        target.appendChild(document.createTextNode(text.slice(last, match.index)));
+    let i = 0;
+    while (i < text.length) {
+      URL_RE.lastIndex = i;
+      MENTION_RE.lastIndex = i;
+      const urlM = URL_RE.exec(text);
+      const menM = MENTION_RE.exec(text);
+      let next = null;
+      let kind = '';
+      if (urlM && (!menM || urlM.index <= menM.index)) {
+        next = urlM;
+        kind = 'url';
+      } else if (menM) {
+        next = menM;
+        kind = 'mention';
       }
-      const a = document.createElement('a');
-      a.className = 'msg__link';
-      a.href = /^www\./i.test(url) ? 'https://' + url : url;
-      a.textContent = url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer nofollow';
-      target.appendChild(a);
-      if (tail) target.appendChild(document.createTextNode(tail));
-      last = match.index + match[0].length;
+      if (!next) {
+        target.appendChild(document.createTextNode(text.slice(i)));
+        break;
+      }
+      if (next.index > i) {
+        target.appendChild(document.createTextNode(text.slice(i, next.index)));
+      }
+      if (kind === 'url') {
+        const [url, tail] = trimUrl(next[0]);
+        if (url) {
+          const a = document.createElement('a');
+          a.className = 'msg__link';
+          a.href = /^www\./i.test(url) ? 'https://' + url : url;
+          a.textContent = url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer nofollow';
+          target.appendChild(a);
+          if (tail) target.appendChild(document.createTextNode(tail));
+        } else {
+          target.appendChild(document.createTextNode(next[0]));
+        }
+        i = next.index + next[0].length;
+      } else {
+        const handle = next[1];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'msg__mention';
+        btn.textContent = '@' + handle;
+        btn.title = 'View @' + handle + "'s profile";
+        btn.addEventListener('click', () => openMentionProfile(handle));
+        target.appendChild(btn);
+        i = next.index + next[0].length;
+      }
     }
-    if (last < text.length) target.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function appendLinkified(target, value) {
+    appendRichText(target, value);
+  }
+
+  /* Fetch OpenGraph data once and render a compact embed card under a message. */
+  function attachEmbed(container, url) {
+    if (!url) return;
+    const render = (data) => {
+      if (!data) return;
+      const card = document.createElement('a');
+      card.className = 'msg__embed';
+      card.href = data.url || url;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer nofollow';
+
+      const bar = document.createElement('span');
+      bar.className = 'msg__embed-bar';
+      card.appendChild(bar);
+
+      const body = document.createElement('span');
+      body.className = 'msg__embed-body';
+      const site = document.createElement('span');
+      site.className = 'msg__embed-site';
+      let host = '';
+      try {
+        host = new URL(card.href).hostname.replace(/^www\./, '');
+      } catch (_) {}
+      site.textContent = data.site || host || 'link';
+      const title = document.createElement('span');
+      title.className = 'msg__embed-title';
+      title.textContent = data.title || data.url || url;
+      body.append(site, title);
+      if (data.description) {
+        const desc = document.createElement('span');
+        desc.className = 'msg__embed-desc';
+        desc.textContent = data.description;
+        body.appendChild(desc);
+      }
+      card.appendChild(body);
+
+      if (data.image) {
+        const img = document.createElement('img');
+        img.className = 'msg__embed-img';
+        img.src = data.image;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => img.remove());
+        card.appendChild(img);
+      }
+      container.appendChild(card);
+    };
+
+    if (embedCache.has(url)) {
+      render(embedCache.get(url));
+      return;
+    }
+    fetch('/api/link-preview?url=' + encodeURIComponent(url), { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || (!data.title && !data.description && !data.image)) return;
+        embedCache.set(url, data);
+        render(data);
+      })
+      .catch(() => {});
   }
 
   let profileCardUid = '';
@@ -1929,12 +2917,64 @@
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     resizeInput();
-    $('composerCount').textContent = `${input.value.length} / 2000`;
+    $('composerCount').textContent = `${input.value.length} / 50`;
   });
 
   $('lightboxClose').addEventListener('click', closeLightbox);
+  $('lightboxIn').addEventListener('click', () => zoomLightbox(1.25));
+  $('lightboxOut').addEventListener('click', () => zoomLightbox(1 / 1.25));
+  $('lightboxReset').addEventListener('click', resetLightboxView);
+
+  const lbStage = $('lightboxStage');
+  const lbImg = $('lightboxImg');
+
+  lbStage.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.0016);
+      zoomLightbox(factor);
+    },
+    { passive: false }
+  );
+
+  lbImg.addEventListener('pointerdown', (event) => {
+    if (lbView.scale <= 1) return;
+    lbView.dragging = true;
+    lbView.moved = false;
+    lbView.startX = event.clientX;
+    lbView.startY = event.clientY;
+    lbView.baseX = lbView.x;
+    lbView.baseY = lbView.y;
+    lbStage.classList.add('is-dragging');
+    lbImg.setPointerCapture(event.pointerId);
+  });
+
+  lbImg.addEventListener('pointermove', (event) => {
+    if (!lbView.dragging) return;
+    const dx = event.clientX - lbView.startX;
+    const dy = event.clientY - lbView.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 3) lbView.moved = true;
+    lbView.x = lbView.baseX + dx;
+    lbView.y = lbView.baseY + dy;
+    applyLightboxView();
+  });
+
+  function endLightboxDrag(event) {
+    if (!lbView.dragging) return;
+    lbView.dragging = false;
+    lbStage.classList.remove('is-dragging');
+    try {
+      lbImg.releasePointerCapture(event.pointerId);
+    } catch (_) {}
+  }
+
+  lbImg.addEventListener('pointerup', endLightboxDrag);
+  lbImg.addEventListener('pointercancel', endLightboxDrag);
+  lbImg.addEventListener('dblclick', resetLightboxView);
+
   $('lightbox').addEventListener('click', (event) => {
-    if (event.target === $('lightbox')) closeLightbox();
+    if (event.target === $('lightbox') && !lbView.moved) closeLightbox();
   });
 
   document.addEventListener('keydown', (event) => {
@@ -1952,6 +2992,9 @@
     $('countDox').textContent = String(state.doxes.length);
     $('countMembers').textContent = String(state.online.length);
     $('chatCount').textContent = `${live} ${live === 1 ? 'message' : 'messages'}`;
+    const unreadTotal = Object.values(dmUnread).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    if ($('countDms')) $('countDms').textContent = String(unreadTotal || dmOpen.length);
+    if ($('dmSideCount')) $('dmSideCount').textContent = String(dmOpen.length);
   }
 
   function renderAll() {
@@ -1959,6 +3002,7 @@
     renderPeople();
     renderMembers();
     renderDoxes();
+    renderDms();
     updateCounts();
   }
 
@@ -2579,12 +3623,15 @@
     const granted = localStorage.getItem(LS_SESSION) === 'granted';
 
     if (token && granted) {
+      showBoot('Restoring secure session…');
       api('/api/me?token=' + encodeURIComponent(token))
         .then((result) => {
           applyProfile(result.profile);
+          showBoot('Loading your workspace…');
           enterConsole();
         })
         .catch(() => {
+          hideBoot();
           localStorage.removeItem(LS_TOKEN);
           localStorage.removeItem(LS_SESSION);
           showScreen('auth');

@@ -13,7 +13,8 @@
 <link rel="stylesheet" href="v6.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.2.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.3.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=6.4.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.0.2" />
+<link rel="stylesheet" href="v7.css?v=7.0.2" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -37,6 +38,24 @@
 
 <div class="site-bg" id="siteBg" aria-hidden="true"><div class="site-bg__scrim"></div></div>
 <div class="grain" aria-hidden="true"></div>
+
+<!-- ═══════════════════════════════ BOOT LOADER ═══════════════════════════════ -->
+<div class="boot" id="boot" hidden aria-live="polite">
+  <div class="boot__panel">
+    <div class="boot__mark">
+      <span class="boot__ring"></span>
+      <img src="favicon-192.png" alt="" class="boot__img" />
+    </div>
+    <div class="boot__brand">CROSSROADS</div>
+    <div class="boot__sub">Secure access console</div>
+    <div class="boot__bar"><span class="boot__fill"></span></div>
+    <div class="boot__status" id="bootStatus">Restoring secure session…</div>
+    <div class="boot__meta">
+      <span><span class="boot__dot"></span>WebSocket · TLS 1.3</span>
+      <span>Build 7.0.2</span>
+    </div>
+  </div>
+</div>
 
 <!-- ══════════════════════════════════════════ AUTH ══════════════════════════════════════════ -->
 <section class="screen screen--auth" id="screenAuth">
@@ -84,7 +103,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 6.4.0</span>
+      <span class="auth__foot-item">Build 7.0.2</span>
     </div>
   </div>
 
@@ -223,6 +242,9 @@
       <button class="tab is-active" role="tab" aria-selected="true" data-tab="chatroom" id="tab-chatroom">
         Chatroom <span class="tab__count" id="countChat">0</span>
       </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="dms" id="tab-dms">
+        Direct Messages <span class="tab__count" id="countDms">0</span>
+      </button>
       <button class="tab" role="tab" aria-selected="false" data-tab="submit" id="tab-submit">Log Submit</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="doxes" id="tab-doxes">
         Doxes <span class="tab__count" id="countDox">0</span>
@@ -299,20 +321,91 @@
                 id="messageInput"
                 class="composer__input"
                 rows="1"
-                maxlength="2000"
-                placeholder="Write a message…"
+                maxlength="50"
+                placeholder="Write a message…  (press / to focus)"
                 aria-label="Message"
               ></textarea>
               <button type="button" class="btn btn--solid btn--sm" id="sendBtn" aria-label="Send message">
                 <span>Send</span>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
               </button>
+              <div class="mention-pop" id="mentionPop" hidden></div>
             </div>
             <div class="composer__meta">
-              <span id="composerHint">Enter to send · Shift + Enter for a new line</span>
-              <span id="composerCount">0 / 2000</span>
+              <span id="composerCount">0 / 50</span>
             </div>
             <input type="file" id="mediaFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/ogg" hidden />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────── DIRECT MESSAGES ─────────── -->
+    <section class="panel" id="panel-dms" role="tabpanel" aria-labelledby="tab-dms" hidden>
+      <div class="dm">
+        <aside class="dm__side">
+          <div class="dm__side-head">
+            <div class="dm__side-title">
+              <span>Direct Messages</span>
+              <span class="dm__side-count" id="dmSideCount">0</span>
+            </div>
+            <button type="button" class="dm__new" id="dmNew" title="Start a new conversation" aria-label="New direct message">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            </button>
+          </div>
+          <div class="dm__search">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+            <input type="search" id="dmSearch" placeholder="Search conversations…" aria-label="Search conversations" />
+          </div>
+          <ul class="dm__list" id="dmList"></ul>
+          <div class="dm__side-foot">
+            <span class="dm__side-hint">Right-click a conversation for options</span>
+          </div>
+        </aside>
+
+        <div class="dm__main">
+          <div class="dm__empty" id="dmEmpty">
+            <div class="dm__empty-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H8l-4 3.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/></svg>
+            </div>
+            <h3>Your direct messages</h3>
+            <p>Pick a conversation on the left, or start a new one with any member.</p>
+            <button type="button" class="btn btn--solid btn--sm" id="dmEmptyNew">New message</button>
+          </div>
+
+          <div class="dm__thread" id="dmThread" hidden>
+            <div class="dm__head">
+              <button type="button" class="dm__peer" id="dmPeer">
+                <span class="avatar avatar--sm" id="dmPeerAvatar" data-initials="?"></span>
+                <span class="dm__peer-text">
+                  <span class="dm__peer-name" id="dmPeerName">—</span>
+                  <span class="dm__peer-handle" id="dmPeerHandle">@—</span>
+                </span>
+              </button>
+              <div class="dm__head-actions">
+                <span class="dm__status" id="dmPeerStatus"><span class="dot dot--soft"></span>Offline</span>
+                <button type="button" class="dm__head-btn" id="dmBlockBtn" title="Block member">Block</button>
+                <button type="button" class="dm__head-btn" id="dmCloseBtn" title="Close conversation">Close</button>
+              </div>
+            </div>
+            <div class="dm__messages" id="dmMessages" aria-live="polite"></div>
+            <div class="dm__composer">
+              <div class="composer__box">
+                <button type="button" class="composer__icon" id="dmAttachBtn" title="Attach image" aria-label="Attach image">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+                </button>
+                <textarea id="dmInput" class="composer__input" rows="1" maxlength="50" placeholder="Message…" aria-label="Direct message"></textarea>
+                <button type="button" class="btn btn--solid btn--sm" id="dmSend" aria-label="Send direct message">
+                  <span>Send</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
+                </button>
+              </div>
+              <div class="dm__composer-meta">
+                <span id="dmTypingNote">Encrypted transport · delivered instantly</span>
+                <span id="dmCount">0 / 50</span>
+              </div>
+              <input type="file" id="dmFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/ogg" hidden />
+            </div>
           </div>
         </div>
       </div>
@@ -322,46 +415,81 @@
     <section class="panel" id="panel-submit" role="tabpanel" aria-labelledby="tab-submit" hidden>
       <div class="submit">
         <div class="submit__head">
-          <div>
+          <div class="submit__heading">
+            <span class="submit__eyebrow">Console · Records</span>
             <h2 class="page__title">Log Submit</h2>
             <p class="page__sub">
               Write up an entry. Once submitted it appears in Doxes immediately, for everyone.
             </p>
           </div>
-          <span class="pill" id="submitStatus">Draft</span>
+          <div class="submit__head-tools">
+            <span class="pill" id="submitStatus">Draft</span>
+            <span class="submit__draft" id="submitDraftTime">Not saved yet</span>
+          </div>
         </div>
 
-        <form class="notepad" id="doxForm">
-          <div class="notepad__bar">
-            <span class="notepad__file">entry.txt</span>
-            <span class="notepad__meta" id="doxCount">0 / 6000</span>
-          </div>
-          <input
-            class="notepad__title"
-            id="doxTitle"
-            type="text"
-            maxlength="80"
-            placeholder="Entry title"
-            aria-label="Entry title"
-          />
-          <textarea
-            class="notepad__body"
-            id="doxBody"
-            maxlength="6000"
-            placeholder="Type the details here. Addresses, handles, notes, timestamps — anything that should be recorded."
-            aria-label="Entry body"
-          ></textarea>
-          <div class="notepad__foot">
-            <span class="hint">Plain text. Line breaks are preserved.</span>
-            <div class="notepad__actions">
-              <button type="button" class="btn btn--quiet" id="doxClear">Clear</button>
-              <button type="submit" class="btn btn--solid" id="doxSubmit">
-                <span>Submit entry</span>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
-              </button>
+        <div class="submit__grid">
+          <form class="notepad" id="doxForm">
+            <div class="notepad__bar">
+              <span class="notepad__dot"></span>
+              <span class="notepad__file">entry.txt</span>
+              <span class="notepad__meta" id="doxCount">0 / 6000</span>
             </div>
-          </div>
-        </form>
+            <input
+              class="notepad__title"
+              id="doxTitle"
+              type="text"
+              maxlength="80"
+              placeholder="Entry title"
+              aria-label="Entry title"
+            />
+            <textarea
+              class="notepad__body"
+              id="doxBody"
+              maxlength="6000"
+              placeholder="Type the details here. Addresses, handles, notes, timestamps — anything that should be recorded."
+              aria-label="Entry body"
+            ></textarea>
+            <div class="notepad__foot">
+              <span class="hint">Plain text. Line breaks are preserved.</span>
+              <div class="notepad__actions">
+                <button type="button" class="btn btn--quiet" id="doxClear">Clear</button>
+                <button type="submit" class="btn btn--solid" id="doxSubmit">
+                  <span>Submit entry</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <aside class="submit__aside">
+            <div class="submit__card">
+              <div class="submit__card-head">
+                <h3>Live preview</h3>
+                <span class="submit__tag">Auto</span>
+              </div>
+              <div class="submit__preview" id="doxPreview">
+                <span class="submit__preview-title" id="doxPreviewTitle">Untitled entry</span>
+                <p class="submit__preview-body" id="doxPreviewBody">Your entry will appear here as you type.</p>
+              </div>
+            </div>
+
+            <div class="submit__card">
+              <div class="submit__card-head"><h3>Before you submit</h3></div>
+              <ul class="submit__checklist">
+                <li><span class="submit__check">01</span>Use a clear, specific title.</li>
+                <li><span class="submit__check">02</span>Include dates, handles and sources where possible.</li>
+                <li><span class="submit__check">03</span>Entries are public and permanent once posted.</li>
+              </ul>
+            </div>
+
+            <div class="submit__card submit__card--stats">
+              <div class="submit__stat"><span id="doxStatWords">0</span><small>words</small></div>
+              <div class="submit__stat"><span id="doxStatChars">0</span><small>characters</small></div>
+              <div class="submit__stat"><span id="doxStatLines">0</span><small>lines</small></div>
+            </div>
+          </aside>
+        </div>
       </div>
     </section>
 
@@ -444,7 +572,7 @@
 
     <!-- ─────────── SETTINGS ─────────── -->
     <section class="panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-      <div class="page page--narrow">
+      <div class="page page--wide page--settings">
         <div class="page__head">
           <div>
             <h2 class="page__title">Settings</h2>
@@ -666,7 +794,18 @@
   <button class="lightbox__close" id="lightboxClose" aria-label="Close">
     <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
   </button>
-  <img id="lightboxImg" alt="Attachment" />
+  <div class="lightbox__stage" id="lightboxStage">
+    <img id="lightboxImg" alt="Attachment" draggable="false" />
+  </div>
+  <div class="lightbox__hud">
+    <div class="lightbox__zoom">
+      <button type="button" class="lightbox__zbtn" id="lightboxOut" aria-label="Zoom out">−</button>
+      <span class="lightbox__zval" id="lightboxZoomVal">100%</span>
+      <button type="button" class="lightbox__zbtn" id="lightboxIn" aria-label="Zoom in">+</button>
+      <button type="button" class="lightbox__zbtn lightbox__zbtn--wide" id="lightboxReset">Reset</button>
+    </div>
+    <span class="lightbox__hint">Scroll to zoom · drag to pan · double-click to reset</span>
+  </div>
 </div>
 
 <div class="editor" id="editor" hidden>
@@ -725,8 +864,33 @@
   </div>
 </div>
 
+<!-- ═══════════════════════════════ DM PICKER ═══════════════════════════════ -->
+<div class="dmpicker" id="dmPicker" hidden>
+  <div class="dmpicker__scrim" id="dmPickerScrim"></div>
+  <div class="dmpicker__card" role="dialog" aria-modal="true" aria-labelledby="dmPickerTitle">
+    <div class="dmpicker__head">
+      <div>
+        <h3 class="dmpicker__title" id="dmPickerTitle">New direct message</h3>
+        <p class="dmpicker__sub">Search for a member and start a private conversation.</p>
+      </div>
+      <button type="button" class="dmpicker__close" id="dmPickerClose" aria-label="Close">
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
+      </button>
+    </div>
+    <div class="dmpicker__search">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <input type="search" id="dmPickerSearch" placeholder="Search by username or display name…" aria-label="Search members" />
+    </div>
+    <ul class="dmpicker__list" id="dmPickerList"></ul>
+    <p class="dmpicker__empty" id="dmPickerEmpty" hidden>No members match that search.</p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════ CONTEXT MENU ═══════════════════════════════ -->
+<div class="ctxmenu" id="ctxMenu" hidden role="menu" aria-label="Conversation options"></div>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=6.4.0"></script>
+<script src="app.js?v=7.0.2"></script>
 </body>
 </html>
