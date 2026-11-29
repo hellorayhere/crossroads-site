@@ -79,7 +79,7 @@ const localBlob = (id) => path.join(BLOB_DIR, id);
 function parseDataUrl(value) {
   /* MediaRecorder emits `data:video/webm;codecs=vp8;base64,...`, so both the
    * video MIME family and the optional parameter groups have to be accepted. */
-  const match = /^data:((?:image|video)\/[a-z0-9.+-]+)((?:;[a-z0-9=.+-]+)*);base64,([a-z0-9+/=]+)$/i.exec(value || '');
+  const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)((?:;[a-z0-9=.+-]+)*);base64,([a-z0-9+/=]+)$/i.exec(value || '');
   if (!match) return null;
   return { type: match[1].toLowerCase(), buffer: Buffer.from(match[3], 'base64') };
 }

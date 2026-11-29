@@ -13,8 +13,8 @@
 <link rel="stylesheet" href="v6.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.2.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.3.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.0.2" />
-<link rel="stylesheet" href="v7.css?v=7.0.2" />
+<link rel="stylesheet" href="v6.4.css?v=7.1.0" />
+<link rel="stylesheet" href="v7.css?v=7.1.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -51,8 +51,8 @@
     <div class="boot__bar"><span class="boot__fill"></span></div>
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
-      <span><span class="boot__dot"></span>WebSocket · TLS 1.3</span>
-      <span>Build 7.0.2</span>
+      <span>Preparing your session</span>
+      <span>Build 7.1.0</span>
     </div>
   </div>
 </div>
@@ -103,7 +103,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.0.2</span>
+      <span class="auth__foot-item">Build 7.1.0</span>
     </div>
   </div>
 
@@ -296,16 +296,13 @@
 
           <div class="composer" id="composer">
             <div class="composer__reply" id="replyBar" hidden>
-              <span class="composer__reply-icon" aria-hidden="true">
-                <svg viewBox="0 0 16 16"><path d="M6 3L2 7l4 4M2 7h7a5 5 0 015 5v1"/></svg>
-              </span>
+              <span class="avatar avatar--xs composer__reply-avatar" id="replyAvatar" data-initials="?"></span>
               <span class="composer__reply-body">
+                <span class="composer__reply-label">Replying to</span>
                 <span class="composer__reply-name" id="replyName"></span>
                 <span class="composer__reply-text" id="replyText"></span>
               </span>
-              <button type="button" class="composer__preview-x" id="replyClear" aria-label="Cancel reply">
-                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>
-              </button>
+              <button type="button" class="composer__preview-x" id="replyClear" aria-label="Cancel reply">Cancel</button>
             </div>
             <div class="composer__preview" id="mediaPreview" hidden>
               <img id="mediaPreviewImg" alt="Attachment preview" />
@@ -314,9 +311,7 @@
               </button>
             </div>
             <div class="composer__box">
-              <button type="button" class="composer__icon" id="attachBtn" title="Attach image" aria-label="Attach image">
-                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
-              </button>
+              <button type="button" class="composer__icon" id="attachBtn" title="Add an attachment" aria-label="Add an attachment">Attach</button>
               <textarea
                 id="messageInput"
                 class="composer__input"
@@ -327,14 +322,36 @@
               ></textarea>
               <button type="button" class="btn btn--solid btn--sm" id="sendBtn" aria-label="Send message">
                 <span>Send</span>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
               </button>
               <div class="mention-pop" id="mentionPop" hidden></div>
+              <div class="attachmenu" id="attachMenu" hidden>
+                <button type="button" class="attachmenu__item" data-attach="image">
+                  <span class="attachmenu__label">Image</span>
+                  <span class="attachmenu__note">PNG, JPG or WEBP · up to 25 MB · compressed for speed</span>
+                </button>
+                <button type="button" class="attachmenu__item" data-attach="gif">
+                  <span class="attachmenu__label">GIF</span>
+                  <span class="attachmenu__note">Animation preserved · up to 25 MB</span>
+                </button>
+                <button type="button" class="attachmenu__item" data-attach="file">
+                  <span class="attachmenu__label">File</span>
+                  <span class="attachmenu__note">Any document, archive or video · up to 250 MB</span>
+                </button>
+              </div>
             </div>
             <div class="composer__meta">
               <span id="composerCount">0 / 50</span>
             </div>
-            <input type="file" id="mediaFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/ogg" hidden />
+            <div class="filecard" id="filePreview" hidden>
+              <div class="filecard__body">
+                <span class="filecard__name" id="filePreviewName">file</span>
+                <span class="filecard__meta" id="filePreviewMeta">0 KB</span>
+              </div>
+              <button type="button" class="filecard__x" id="filePreviewClear" aria-label="Remove attachment">Remove</button>
+            </div>
+            <input type="file" id="mediaFileImage" accept="image/png,image/jpeg,image/webp" hidden />
+            <input type="file" id="mediaFileGif" accept="image/gif" hidden />
+            <input type="file" id="mediaFileAny" hidden />
           </div>
         </div>
       </div>
@@ -349,12 +366,12 @@
               <span>Direct Messages</span>
               <span class="dm__side-count" id="dmSideCount">0</span>
             </div>
-            <button type="button" class="dm__new" id="dmNew" title="Start a new conversation" aria-label="New direct message">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-            </button>
+            <div class="dm__side-tools">
+              <button type="button" class="dm__new" id="dmNew" title="Start a new conversation" aria-label="New direct message">New</button>
+              <button type="button" class="dm__gear" id="dmSettingsBtn" title="Direct message settings" aria-label="Direct message settings">Settings</button>
+            </div>
           </div>
           <div class="dm__search">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
             <input type="search" id="dmSearch" placeholder="Search conversations…" aria-label="Search conversations" />
           </div>
           <ul class="dm__list" id="dmList"></ul>
@@ -365,11 +382,13 @@
 
         <div class="dm__main">
           <div class="dm__empty" id="dmEmpty">
-            <div class="dm__empty-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H8l-4 3.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/></svg>
-            </div>
             <h3>Your direct messages</h3>
-            <p>Pick a conversation on the left, or start a new one with any member.</p>
+            <p>Pick a conversation on the left, or start a new one with any member. Conversations stay private between the two of you.</p>
+            <div class="dm__empty-facts">
+              <div class="dm__empty-fact"><span class="dm__empty-k">Private</span><span class="dm__empty-v">Only you and the other member can read a thread.</span></div>
+              <div class="dm__empty-fact"><span class="dm__empty-k">Attachments</span><span class="dm__empty-v">Images, GIFs, video and files up to 250 MB.</span></div>
+              <div class="dm__empty-fact"><span class="dm__empty-k">Control</span><span class="dm__empty-v">Right-click a conversation to block, close or mute it.</span></div>
+            </div>
             <button type="button" class="btn btn--solid btn--sm" id="dmEmptyNew">New message</button>
           </div>
 
@@ -391,20 +410,40 @@
             <div class="dm__messages" id="dmMessages" aria-live="polite"></div>
             <div class="dm__composer">
               <div class="composer__box">
-                <button type="button" class="composer__icon" id="dmAttachBtn" title="Attach image" aria-label="Attach image">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
-                </button>
+                <button type="button" class="composer__icon" id="dmAttachBtn" title="Add an attachment" aria-label="Add an attachment">Attach</button>
                 <textarea id="dmInput" class="composer__input" rows="1" maxlength="50" placeholder="Message…" aria-label="Direct message"></textarea>
                 <button type="button" class="btn btn--solid btn--sm" id="dmSend" aria-label="Send direct message">
                   <span>Send</span>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
                 </button>
+                <div class="attachmenu" id="dmAttachMenu" hidden>
+                  <button type="button" class="attachmenu__item" data-attach="image">
+                    <span class="attachmenu__label">Image</span>
+                    <span class="attachmenu__note">PNG, JPG or WEBP · up to 25 MB</span>
+                  </button>
+                  <button type="button" class="attachmenu__item" data-attach="gif">
+                    <span class="attachmenu__label">GIF</span>
+                    <span class="attachmenu__note">Animation preserved · up to 25 MB</span>
+                  </button>
+                  <button type="button" class="attachmenu__item" data-attach="file">
+                    <span class="attachmenu__label">File</span>
+                    <span class="attachmenu__note">Any document, archive or video · up to 250 MB</span>
+                  </button>
+                </div>
+              </div>
+              <div class="filecard" id="dmFilePreview" hidden>
+                <div class="filecard__body">
+                  <span class="filecard__name" id="dmFilePreviewName">file</span>
+                  <span class="filecard__meta" id="dmFilePreviewMeta">0 KB</span>
+                </div>
+                <button type="button" class="filecard__x" id="dmFilePreviewClear" aria-label="Remove attachment">Remove</button>
               </div>
               <div class="dm__composer-meta">
-                <span id="dmTypingNote">Encrypted transport · delivered instantly</span>
+                <span id="dmTypingNote">Private conversation · only you two can read this</span>
                 <span id="dmCount">0 / 50</span>
               </div>
-              <input type="file" id="dmFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/ogg" hidden />
+              <input type="file" id="dmFileImage" accept="image/png,image/jpeg,image/webp" hidden />
+              <input type="file" id="dmFileGif" accept="image/gif" hidden />
+              <input type="file" id="dmFileAny" hidden />
             </div>
           </div>
         </div>
@@ -416,7 +455,6 @@
       <div class="submit">
         <div class="submit__head">
           <div class="submit__heading">
-            <span class="submit__eyebrow">Console · Records</span>
             <h2 class="page__title">Log Submit</h2>
             <p class="page__sub">
               Write up an entry. Once submitted it appears in Doxes immediately, for everyone.
@@ -499,7 +537,6 @@
         <div class="page__head">
           <div>
             <h2 class="page__title">Doxes</h2>
-            <p class="page__sub">Every submitted entry, newest first. Shared across all members.</p>
           </div>
           <div class="page__tools">
             <div class="search">
@@ -783,6 +820,7 @@
   <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h3 class="modal__title" id="modalTitle">Delete this message for everyone?</h3>
     <p class="modal__text" id="modalText">It will be replaced with a notice for two minutes, then removed entirely.</p>
+    <p class="modal__detail" id="modalDetail" hidden></p>
     <div class="modal__actions">
       <button type="button" class="btn btn--quiet" id="modalCancel">Cancel</button>
       <button type="button" class="btn btn--solid btn--danger" id="modalOk">Delete</button>
@@ -869,20 +907,95 @@
   <div class="dmpicker__scrim" id="dmPickerScrim"></div>
   <div class="dmpicker__card" role="dialog" aria-modal="true" aria-labelledby="dmPickerTitle">
     <div class="dmpicker__head">
-      <div>
+      <div class="dmpicker__heading">
         <h3 class="dmpicker__title" id="dmPickerTitle">New direct message</h3>
-        <p class="dmpicker__sub">Search for a member and start a private conversation.</p>
+        <p class="dmpicker__sub">Every registered member is listed here, online or not. Pick someone to open a private thread.</p>
       </div>
-      <button type="button" class="dmpicker__close" id="dmPickerClose" aria-label="Close">
-        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
-      </button>
+      <button type="button" class="dmpicker__close" id="dmPickerClose" aria-label="Close">Close</button>
     </div>
     <div class="dmpicker__search">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-      <input type="search" id="dmPickerSearch" placeholder="Search by username or display name…" aria-label="Search members" />
+      <input type="search" id="dmPickerSearch" placeholder="Search by username or display name…" aria-label="Search members" autocomplete="off" />
+      <span class="dmpicker__count" id="dmPickerCount">0 members</span>
     </div>
     <ul class="dmpicker__list" id="dmPickerList"></ul>
-    <p class="dmpicker__empty" id="dmPickerEmpty" hidden>No members match that search.</p>
+    <p class="dmpicker__empty" id="dmPickerEmpty" hidden>No members match that search. Check the spelling, or search by @handle instead of display name.</p>
+    <div class="dmpicker__foot">
+      <span>Members who turned off message requests can still be found, but a new thread may be declined.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════ DM SETTINGS ═══════════════════════════════════ -->
+<div class="dmsettings" id="dmSettings" hidden>
+  <div class="dmsettings__scrim" id="dmSettingsScrim"></div>
+  <div class="dmsettings__card" role="dialog" aria-modal="true" aria-labelledby="dmSettingsTitle">
+    <div class="dmsettings__head">
+      <div>
+        <h3 class="dmsettings__title" id="dmSettingsTitle">Direct message settings</h3>
+        <p class="dmsettings__sub">These preferences apply to your account on every device.</p>
+      </div>
+      <button type="button" class="dmsettings__close" id="dmSettingsClose" aria-label="Close">Close</button>
+    </div>
+    <div class="dmsettings__body">
+      <label class="dmsettings__row">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Message requests</span>
+          <span class="dmsettings__note">Allow members you have never spoken to to open a new conversation with you.</span>
+        </span>
+        <input type="checkbox" class="switch" id="prefRequests" data-pref="requests" />
+      </label>
+      <label class="dmsettings__row">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Read receipts</span>
+          <span class="dmsettings__note">Let the other member see when you have opened their message.</span>
+        </span>
+        <input type="checkbox" class="switch" id="prefReceipts" data-pref="receipts" />
+      </label>
+      <label class="dmsettings__row">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Message sounds</span>
+          <span class="dmsettings__note">Play a short tone when a direct message arrives while the tab is open.</span>
+        </span>
+        <input type="checkbox" class="switch" id="prefSounds" data-pref="sounds" />
+      </label>
+      <label class="dmsettings__row">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Link previews</span>
+          <span class="dmsettings__note">Render a card with the title, description and image for links you receive.</span>
+        </span>
+        <input type="checkbox" class="switch" id="prefEmbeds" data-pref="embeds" />
+      </label>
+      <label class="dmsettings__row">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Auto-load media</span>
+          <span class="dmsettings__note">Download images and video automatically. Turn off to load them only when clicked.</span>
+        </span>
+        <input type="checkbox" class="switch" id="prefMedia" data-pref="media" />
+      </label>
+      <div class="dmsettings__row dmsettings__row--static">
+        <span class="dmsettings__copy">
+          <span class="dmsettings__label">Blocked members</span>
+          <span class="dmsettings__note" id="dmBlockedSummary">Nobody is blocked. Right-click a conversation to block someone.</span>
+        </span>
+        <button type="button" class="btn btn--quiet btn--sm" id="dmUnblockAll">Unblock all</button>
+      </div>
+    </div>
+    <div class="dmsettings__foot">
+      <span class="dmsettings__saved" id="dmSettingsSaved">Saved automatically</span>
+      <button type="button" class="btn btn--solid btn--sm" id="dmSettingsDone">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════ UPDATE NOTICE ═══════════════════════════════════ -->
+<div class="updatebar" id="updateBar" hidden>
+  <div class="updatebar__body">
+    <span class="updatebar__title">A new version of Crossroads is available</span>
+    <span class="updatebar__note">This page will refresh in <b id="updateCount">20</b> seconds to load the latest build. Save anything you are typing first.</span>
+  </div>
+  <div class="updatebar__actions">
+    <button type="button" class="btn btn--solid btn--sm" id="updateNow">Refresh now</button>
+    <button type="button" class="btn btn--quiet btn--sm" id="updateLater">Later</button>
   </div>
 </div>
 
@@ -891,6 +1004,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.0.2"></script>
+<script src="app.js?v=7.1.0"></script>
 </body>
 </html>

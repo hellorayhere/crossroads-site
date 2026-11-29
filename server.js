@@ -13,6 +13,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
+const BUILD = '7.1.0';
 
 const LIMITS = {
   username: 15,
@@ -35,6 +36,7 @@ const LIMITS = {
   webhooks: 20,
   webhookLabel: 40,
   webhookImage: 8 * 1024 * 1024,
+  file: 250 * 1024 * 1024,
 };
 
 const TOMBSTONE_MS = 2 * 60 * 1000;
@@ -198,6 +200,14 @@ const isDataVideo = (value) =>
   /^data:video\/(mp4|webm|quicktime|ogg|x-matroska)(;[a-z0-9=.+-]+)*;base64,[a-z0-9+/=]+$/i.test(value);
 
 const isDataMedia = (value) => isDataImage(value) || isDataVideo(value);
+
+/* Stored blobs are referenced as `blob:<id>` so large uploads can be sent by
+ * reference instead of being re-encoded into the websocket frame. */
+const isBlobRef = (value) => typeof value === 'string' && /^blob:[a-f0-9]{16,64}$/i.test(value);
+const DM_PREFS = { requests: true, receipts: true, sounds: true, embeds: true, media: true };
+function dmPrefsOf(account) {
+  return { ...DM_PREFS, ...((account && account.dmPrefs) || {}) };
+}
 
 const USERNAME_RE = /^[a-zA-Z0-9._-]{2,15}$/;
 
@@ -386,6 +396,7 @@ function snapshot(account) {
       ? state.dms.filter((m) => m.from === account.uid || m.to === account.uid).slice(-LIMITS.dms).map(presentDm)
       : [],
     blocks: account ? state.blocks[account.uid] || [] : [],
+    dmPrefs: dmPrefsOf(account),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     webhooks: hooks,
@@ -644,6 +655,72 @@ app.get('/api/profile-name/:username', (req, res) => {
   res.json(publicProfile(account));
 });
 
+/* ------------------------------------------------------------- directory -- */
+
+/* Search every registered account, not just the ones currently connected.
+ * The DM picker used to read the presence list, which is why people with a
+ * valid account never showed up unless they happened to be online. */
+app.get('/api/members', (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const self = String(req.query.self || '');
+  const live = new Set(online().map((u) => u.uid));
+  const members = Object.values(state.accounts)
+    .filter((a) => a && a.uid && a.uid !== self)
+    .filter((a) => {
+      if (!q) return true;
+      return (
+        String(a.username || '').toLowerCase().includes(q) ||
+        String(a.displayName || '').toLowerCase().includes(q)
+      );
+    })
+    .map((a) => ({
+      uid: a.uid,
+      username: a.username,
+      displayName: a.displayName || '',
+      name: a.displayName || a.username,
+      bio: String(a.bio || '').slice(0, 180),
+      avatar: storage.present(a.avatar || ''),
+      avatarZoom: a.avatarZoom || 100,
+      avatarX: a.avatarX == null ? 50 : a.avatarX,
+      avatarY: a.avatarY == null ? 50 : a.avatarY,
+      createdAt: a.createdAt || 0,
+      online: live.has(a.uid),
+      accepting: dmPrefsOf(a).requests !== false,
+    }))
+    .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || String(a.name).localeCompare(String(b.name)))
+    .slice(0, 80);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ members });
+});
+
+/* --------------------------------------------------------------- version -- */
+
+app.get('/api/version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ version: BUILD });
+});
+
+/* ---------------------------------------------------------------- uploads -- */
+
+/* Attachments are posted as raw bytes so a 250 MB file never has to be
+ * base64-inflated into a websocket frame. */
+app.post('/api/upload', express.raw({ type: () => true, limit: '260mb' }), async (req, res) => {
+  const name = String(req.query.name || 'file').replace(/[\r\n"]/g, '').slice(0, 120) || 'file';
+  const type = String(req.query.type || req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
+  const body = req.body;
+  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ ok: false, error: 'Empty upload.' });
+  if (body.length > LIMITS.file) return res.status(413).json({ ok: false, error: 'That file is larger than 250 MB.' });
+  try {
+    const ref = await storage.ingest(`data:${type};base64,${body.toString('base64')}`);
+    if (!ref) return res.status(500).json({ ok: false, error: 'Could not store that file.' });
+    const kind = /^image\//i.test(type) ? 'image' : /^video\//i.test(type) ? 'video' : 'file';
+    res.json({ ok: true, url: storage.present(ref), kind, name, size: body.length, type });
+  } catch (err) {
+    console.error('upload failed:', err.message);
+    res.status(500).json({ ok: false, error: 'Could not store that file.' });
+  }
+});
+
 /* ---------------------------------------------------------- link previews -- */
 
 const previewCache = new Map();
@@ -894,6 +971,19 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    /* ---- direct message preferences ---- */
+    if (msg.t === 'dm-prefs') {
+      const next = dmPrefsOf(account);
+      ['requests', 'receipts', 'sounds', 'embeds', 'media'].forEach((key) => {
+        if (typeof msg[key] === 'boolean') next[key] = msg[key];
+      });
+      account.dmPrefs = next;
+      state.accounts[usernameKey(account.username)] = account;
+      persist();
+      send(ws, { t: 'dm-prefs', prefs: next });
+      return;
+    }
+
     /* ---- theme ---- */
     if (msg.t === 'theme') {
       const theme = THEMES.includes(msg.theme) ? msg.theme : DEFAULT_THEME;
@@ -1004,9 +1094,16 @@ wss.on('connection', (ws) => {
     /* ---- chat ---- */
     if (msg.t === 'msg') {
       const text = clean(msg.text, LIMITS.text);
-      let media = isDataMedia(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
-      const mediaKind = media ? (isDataVideo(media) ? 'video' : 'image') : '';
-      if (media) media = await storage.ingest(media);
+      let media = '';
+      if (isDataMedia(msg.media) && msg.media.length <= LIMITS.media) {
+        media = await storage.ingest(msg.media);
+      } else if (isBlobRef(msg.media)) {
+        media = msg.media;
+      }
+      const kindHint = msg.mediaKind === 'file' || msg.mediaKind === 'video' || msg.mediaKind === 'image' ? msg.mediaKind : '';
+      const mediaKind = media ? kindHint || (isDataVideo(media) ? 'video' : 'image') : '';
+      const fileName = media && mediaKind === 'file' ? clean(msg.fileName, 120) : '';
+      const fileSize = media && mediaKind === 'file' ? clampNum(msg.fileSize, 0, LIMITS.file, 0) : 0;
       if (!text && !media) return;
 
       /* optional reply \u2014 snapshot the quoted line so it survives edits */
@@ -1018,7 +1115,10 @@ wss.on('connection', (ws) => {
             id: target.id,
             uid: target.uid,
             name: target.name,
-            text: (target.text || (target.media ? 'Image' : '')).slice(0, LIMITS.reply),
+            text: (target.text || (target.media ? (target.mediaKind === 'file' ? 'File attachment' : target.mediaKind === 'video' ? 'Video attachment' : 'Image attachment') : '')).slice(0, LIMITS.reply),
+            avatar: target.avatar || '',
+            username: target.username || '',
+            mediaKind: target.mediaKind || '',
           };
         }
       }
@@ -1035,6 +1135,8 @@ wss.on('connection', (ws) => {
         text,
         media,
         mediaKind,
+        fileName,
+        fileSize,
         reply,
         at: Date.now(),
         editedAt: 0,
@@ -1083,10 +1185,26 @@ wss.on('connection', (ws) => {
         send(ws, { t: 'error', message: 'This conversation is blocked.' });
         return;
       }
+      if (dmPrefsOf(to).requests === false) {
+        const known = state.dms.some(
+          (m) => (m.from === account.uid && m.to === to.uid) || (m.from === to.uid && m.to === account.uid)
+        );
+        if (!known) {
+          send(ws, { t: 'error', message: `${to.displayName || to.username} is not accepting new messages.` });
+          return;
+        }
+      }
       const text = clean(msg.text, LIMITS.dm);
-      let media = isDataMedia(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
-      const mediaKind = media ? (isDataVideo(media) ? 'video' : 'image') : '';
-      if (media) media = await storage.ingest(media);
+      let media = '';
+      if (isDataMedia(msg.media) && msg.media.length <= LIMITS.media) {
+        media = await storage.ingest(msg.media);
+      } else if (isBlobRef(msg.media)) {
+        media = msg.media;
+      }
+      const kindHint = msg.mediaKind === 'file' || msg.mediaKind === 'video' || msg.mediaKind === 'image' ? msg.mediaKind : '';
+      const mediaKind = media ? kindHint || (isDataVideo(media) ? 'video' : 'image') : '';
+      const fileName = media && mediaKind === 'file' ? clean(msg.fileName, 120) : '';
+      const fileSize = media && mediaKind === 'file' ? clampNum(msg.fileSize, 0, LIMITS.file, 0) : 0;
       if (!text && !media) return;
 
       const entry = {
@@ -1108,6 +1226,8 @@ wss.on('connection', (ws) => {
         text,
         media,
         mediaKind,
+        fileName,
+        fileSize,
         at: Date.now(),
         deleted: false,
         deletedAt: 0,

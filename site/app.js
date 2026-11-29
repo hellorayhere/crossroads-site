@@ -39,6 +39,7 @@
     messages: [],
     dms: [],
     blocks: [],
+    dmPrefs: { requests: true, receipts: true, sounds: true, embeds: true, media: true },
     doxes: [],
     online: [],
     ready: false,
@@ -55,6 +56,7 @@
   let retry = 0;
   let reconnectTimer = null;
   let pendingMedia = '';
+  let pendingMediaKind = '';
   let replyTarget = null;
   let draftAvatar = '';
   let draftFrame = { zoom: 100, x: 50, y: 50 };
@@ -74,7 +76,15 @@
   let dmPeerCache = {};
   let pendingDmMedia = '';
   let pendingDmMediaKind = '';
+  let pendingDmFileName = '';
+  let pendingDmFileSize = 0;
+  let pendingFileName = '';
+  let pendingFileSize = 0;
   let dmPickerQuery = '';
+  let dmPickerResults = [];
+  let dmPickerLoading = false;
+  let dmPickerTimer = null;
+  const BUILD_VERSION = '7.1.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -199,9 +209,14 @@
 
   let modalResolve = null;
 
-  function confirmDialog({ title, text, okLabel = 'Confirm', danger = true }) {
+  function confirmDialog({ title, text, detail = '', okLabel = 'Confirm', danger = true }) {
     $('modalTitle').textContent = title;
     $('modalText').textContent = text;
+    const detailEl = $('modalDetail');
+    if (detailEl) {
+      detailEl.textContent = detail;
+      detailEl.hidden = !detail;
+    }
     $('modalOk').textContent = okLabel;
     $('modalOk').className = 'btn btn--solid' + (danger ? ' btn--danger' : '');
     $('modal').hidden = false;
@@ -380,6 +395,7 @@
         state.messages = msg.messages || [];
         state.dms = Array.isArray(msg.dms) ? msg.dms : [];
         state.blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
+        if (msg.dmPrefs) state.dmPrefs = { ...state.dmPrefs, ...msg.dmPrefs };
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
@@ -407,7 +423,7 @@
         if (peer !== dmActive) {
           dmUnread[peer] = (dmUnread[peer] || 0) + 1;
           saveDmState();
-          if (m.from !== state.uid) chime();
+          if (m.from !== state.uid && state.dmPrefs.sounds !== false) chime();
         }
         renderDms();
         if (peer === dmActive) renderDmThread({ scroll: true });
@@ -424,6 +440,12 @@
           renderDms();
           renderDmThread();
         }
+        break;
+      }
+
+      case 'dm-prefs': {
+        if (msg.prefs) state.dmPrefs = { ...state.dmPrefs, ...msg.prefs };
+        syncDmSettings();
         break;
       }
 
@@ -1108,13 +1130,22 @@
       const quote = document.createElement('button');
       quote.type = 'button';
       quote.className = 'msg__reply';
+      const qAv = document.createElement('span');
+      qAv.className = 'avatar avatar--xs msg__reply-avatar';
+      paintAvatar(qAv, m.reply.avatar, m.reply.name || '?', {});
+      const qBody = document.createElement('span');
+      qBody.className = 'msg__reply-body';
+      const qLabel = document.createElement('span');
+      qLabel.className = 'msg__reply-label';
+      qLabel.textContent = 'Replying to';
       const qName = document.createElement('span');
       qName.className = 'msg__reply-name';
       qName.textContent = m.reply.name || 'Unknown';
       const qText = document.createElement('span');
       qText.className = 'msg__reply-text';
       qText.textContent = m.reply.text || 'Message';
-      quote.append(qName, qText);
+      qBody.append(qLabel, qName, qText);
+      quote.append(qAv, qBody);
       quote.addEventListener('click', () => jumpToMessage(m.reply.id));
       body.append(head, quote, text);
     } else {
@@ -1125,15 +1156,10 @@
       /* Stored media comes back as a `/blob/...` URL, so the explicit kind
        * recorded at send time is the reliable signal; fall back to sniffing. */
       const isVideo = m.mediaKind === 'video' || /^data:video\//i.test(m.media);
-      if (isVideo) {
-        const video = document.createElement('video');
-        video.className = 'msg__video';
-        video.src = m.media;
-        video.controls = true;
-        video.playsInline = true;
-        video.preload = 'metadata';
-        video.setAttribute('aria-label', 'Video from ' + (m.name || 'a member'));
-        body.appendChild(video);
+      if (m.mediaKind === 'file') {
+        body.appendChild(buildFileCard(m));
+      } else if (isVideo) {
+        body.appendChild(buildVideoCard(m));
       } else {
         const img = document.createElement('img');
         img.className = 'msg__media';
@@ -1409,9 +1435,12 @@
   const replyBar = $('replyBar');
 
   function startReply(m) {
-    replyTarget = { id: m.id, name: m.name, text: (m.text || (m.media ? 'Image' : '')).slice(0, 160) };
+    const snippet = m.text || (m.media ? (m.mediaKind === 'file' ? 'File attachment' : m.mediaKind === 'video' ? 'Video attachment' : 'Image attachment') : '');
+    replyTarget = { id: m.id, name: m.name, text: snippet.slice(0, 160) };
     $('replyName').textContent = m.name;
-    $('replyText').textContent = replyTarget.text || 'Image';
+    $('replyText').textContent = replyTarget.text || 'Message';
+    const av = $('replyAvatar');
+    if (av) paintAvatar(av, m.avatar, m.name || '?', { zoom: m.avatarZoom, x: m.avatarX, y: m.avatarY });
     replyBar.hidden = false;
     input.focus();
   }
@@ -1441,54 +1470,92 @@
   function submitMessage() {
     const text = input.value.trim();
     if (!text && !pendingMedia) return;
-    if (!send({ t: 'msg', text, media: pendingMedia, replyTo: replyTarget ? replyTarget.id : '' })) return;
+    if (
+      !send({
+        t: 'msg',
+        text,
+        media: pendingMedia,
+        mediaKind: pendingMediaKind,
+        fileName: pendingFileName,
+        fileSize: pendingFileSize,
+        replyTo: replyTarget ? replyTarget.id : '',
+      })
+    )
+      return;
     input.value = '';
     pendingMedia = '';
+    pendingMediaKind = '';
+    pendingFileName = '';
+    pendingFileSize = 0;
     preview.hidden = true;
     previewImg.removeAttribute('src');
     preview.classList.remove('is-video');
+    if ($('filePreview')) $('filePreview').hidden = true;
     clearReply();
     resizeInput();
     $('composerCount').textContent = '0 / 50';
   }
 
-  $('attachBtn').addEventListener('click', () => $('mediaFile').click());
+  if ($('attachBtn')) {
+    $('attachBtn').addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleAttachMenu('attachMenu');
+    });
+  }
+  document.querySelectorAll('#attachMenu [data-attach]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hideAttachMenus();
+      const kind = btn.dataset.attach;
+      const input = kind === 'image' ? $('mediaFileImage') : kind === 'gif' ? $('mediaFileGif') : $('mediaFileAny');
+      if (input) input.click();
+    });
+  });
 
-  $('mediaFile').addEventListener('change', async (event) => {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      if (file.type.startsWith('video/')) {
-        /* Videos go through untouched — re-encoding in the browser would
-           either fail or destroy the clip. The server caps them at 25 MB. */
-        if (file.size > MAX_UPLOAD_BYTES) throw new Error('That video is larger than 25 MB.');
-        pendingMedia = await readDataUrl(file);
-        previewImg.removeAttribute('src');
-        previewImg.hidden = true;
-        preview.dataset.kind = 'video';
-        preview.classList.add('is-video');
-        toast('Video attached.');
-      } else {
-        pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
-        previewImg.hidden = false;
-        previewImg.src = pendingMedia;
-        preview.dataset.kind = 'image';
-        preview.classList.remove('is-video');
-        toast('Image attached.');
+  ['mediaFileImage', 'mediaFileGif', 'mediaFileAny'].forEach((id) => {
+    const field = $(id);
+    if (!field) return;
+    field.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        if (file.type === 'image/gif') {
+          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That GIF is larger than 25 MB.');
+          pendingMedia = await readDataUrl(file);
+          pendingMediaKind = 'image';
+          pendingFileName = file.name;
+          pendingFileSize = file.size;
+        } else if (file.type.startsWith('image/')) {
+          pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
+          pendingMediaKind = 'image';
+          pendingFileName = file.name;
+          pendingFileSize = file.size;
+        } else {
+          if (file.size > MAX_FILE_BYTES) throw new Error('That file is larger than 250 MB.');
+          toast('Uploading ' + file.name + '…');
+          const up = await uploadFile(file);
+          pendingMedia = up.url;
+          pendingMediaKind = up.kind === 'video' ? 'video' : 'file';
+          pendingFileName = up.name;
+          pendingFileSize = up.size;
+        }
+        showChatAttachmentPreview();
+        toast('Attachment ready — press Send.');
+      } catch (err) {
+        toast(err.message || 'That file could not be attached.', 'error');
       }
-      preview.hidden = false;
-    } catch (err) {
-      toast(err.message || 'Could not read that file.', 'error');
-    }
+    });
   });
 
-  $('mediaClear').addEventListener('click', () => {
-    pendingMedia = '';
-    preview.hidden = true;
-    previewImg.removeAttribute('src');
-    preview.classList.remove('is-video');
-  });
+  if ($('filePreviewClear')) {
+    $('filePreviewClear').addEventListener('click', () => {
+      pendingMedia = '';
+      pendingMediaKind = '';
+      pendingFileName = '';
+      pendingFileSize = 0;
+      showChatAttachmentPreview();
+    });
+  }
 
   /* ────────────────────────── people / members ───────────────────────── */
 
@@ -1894,16 +1961,22 @@
         appendRichText(text, m.text);
         body.appendChild(text);
       }
-      if (m.media) {
+      if (m.media && state.dmPrefs.media === false) {
+        const hidden = document.createElement('button');
+        hidden.type = 'button';
+        hidden.className = 'dm__msg-hiddenmedia';
+        hidden.textContent = 'Media hidden — click to load';
+        hidden.addEventListener('click', () => {
+          state.dmPrefs.media = true;
+          renderDmThread({ scroll: false });
+        });
+        body.appendChild(hidden);
+      } else if (m.media) {
         const isVideo = m.mediaKind === 'video' || /^data:video\//i.test(m.media);
-        if (isVideo) {
-          const video = document.createElement('video');
-          video.className = 'dm__msg-media';
-          video.src = m.media;
-          video.controls = true;
-          video.playsInline = true;
-          video.preload = 'metadata';
-          body.appendChild(video);
+        if (m.mediaKind === 'file') {
+          body.appendChild(buildFileCard(m, 'filecard--dm'));
+        } else if (isVideo) {
+          body.appendChild(buildVideoCard(m));
         } else {
           const img = document.createElement('img');
           img.className = 'dm__msg-media';
@@ -1915,7 +1988,7 @@
         }
       }
       const url = firstUrl(m.text || '');
-      if (url) attachEmbed(body, url);
+      if (url && state.dmPrefs.embeds !== false) attachEmbed(body, url);
     }
 
     if (mine && !m.deleted) {
@@ -1942,10 +2015,24 @@
       toast('You blocked this member. Unblock to send messages.', 'error');
       return;
     }
-    if (!send({ t: 'dm', to: dmActive, text, media: pendingDmMedia, mediaKind: pendingDmMediaKind })) return;
+    if (
+      !send({
+        t: 'dm',
+        to: dmActive,
+        text,
+        media: pendingDmMedia,
+        mediaKind: pendingDmMediaKind,
+        fileName: pendingDmFileName,
+        fileSize: pendingDmFileSize,
+      })
+    )
+      return;
     field.value = '';
     pendingDmMedia = '';
     pendingDmMediaKind = '';
+    pendingDmFileName = '';
+    pendingDmFileSize = 0;
+    if ($('dmFilePreview')) $('dmFilePreview').hidden = true;
     $('dmCount').textContent = '0 / 50';
     field.style.height = 'auto';
     renderDmThread({ scroll: true });
@@ -1953,55 +2040,344 @@
 
   /* ── new message picker ── */
 
+  /* ── attachments ── */
+
+  const MAX_FILE_BYTES = 250 * 1024 * 1024;
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function uploadFile(file) {
+    const url =
+      '/api/upload?name=' +
+      encodeURIComponent(file.name || 'file') +
+      '&type=' +
+      encodeURIComponent(file.type || 'application/octet-stream');
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }).then((res) =>
+      res
+        .json()
+        .catch(() => ({}))
+        .then((data) => {
+          if (!res.ok || !data.ok) throw new Error(data.error || 'That file could not be uploaded.');
+          return data;
+        })
+    );
+  }
+
+  function hideAttachMenus() {
+    ['attachMenu', 'dmAttachMenu'].forEach((id) => {
+      const menu = $(id);
+      if (menu) menu.hidden = true;
+    });
+  }
+
+  function toggleAttachMenu(id) {
+    const menu = $(id);
+    if (!menu) return;
+    const wasOpen = !menu.hidden;
+    hideAttachMenus();
+    menu.hidden = wasOpen;
+  }
+
+  function showChatAttachmentPreview() {
+    const preview = $('mediaPreview');
+    const img = $('mediaPreviewImg');
+    const card = $('filePreview');
+    if (!preview || !img || !card) return;
+    if (!pendingMedia) {
+      preview.hidden = true;
+      card.hidden = true;
+      img.removeAttribute('src');
+      preview.classList.remove('is-video');
+      return;
+    }
+    if (pendingMediaKind === 'image') {
+      img.hidden = false;
+      img.src = pendingMedia;
+      preview.hidden = false;
+      card.hidden = true;
+      preview.classList.remove('is-video');
+      return;
+    }
+    preview.hidden = true;
+    card.hidden = false;
+    $('filePreviewName').textContent = pendingFileName || (pendingMediaKind === 'video' ? 'Video' : 'File');
+    $('filePreviewMeta').textContent =
+      (pendingMediaKind === 'video' ? 'Video' : 'File') +
+      (pendingFileSize ? ' · ' + formatBytes(pendingFileSize) : '') +
+      ' · ready to send';
+  }
+
+  function showDmAttachmentPreview() {
+    const card = $('dmFilePreview');
+    if (!card) return;
+    if (!pendingDmMedia) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    $('dmFilePreviewName').textContent =
+      pendingDmFileName || (pendingDmMediaKind === 'video' ? 'Video' : pendingDmMediaKind === 'image' ? 'Image' : 'File');
+    $('dmFilePreviewMeta').textContent =
+      (pendingDmMediaKind === 'video' ? 'Video' : pendingDmMediaKind === 'image' ? 'Image' : 'File') +
+      (pendingDmFileSize ? ' · ' + formatBytes(pendingDmFileSize) : '') +
+      ' · ready to send';
+  }
+
+  function downloadAttachment(url, name) {
+    if (!url) return;
+    fetch(url, { cache: 'force-cache' })
+      .then((res) => res.blob())
+      .then((blob) => {
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = name || 'attachment';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 5000);
+      })
+      .catch(() => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name || 'attachment';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.click();
+      });
+  }
+
+  function buildFileCard(m, extraClass) {
+    const card = document.createElement('div');
+    card.className = 'filecard filecard--msg' + (extraClass ? ' ' + extraClass : '');
+    const body = document.createElement('div');
+    body.className = 'filecard__body';
+    const name = document.createElement('span');
+    name.className = 'filecard__name';
+    name.textContent = m.fileName || 'Attachment';
+    const meta = document.createElement('span');
+    meta.className = 'filecard__meta';
+    const ext = (m.fileName || '').includes('.') ? (m.fileName || '').split('.').pop().toUpperCase() : 'FILE';
+    meta.textContent = ext + (m.fileSize ? ' · ' + formatBytes(m.fileSize) : '');
+    body.append(name, meta);
+    const dl = document.createElement('button');
+    dl.type = 'button';
+    dl.className = 'filecard__dl';
+    dl.textContent = 'Download';
+    dl.addEventListener('click', () => downloadAttachment(m.media, m.fileName || 'attachment'));
+    card.append(body, dl);
+    return card;
+  }
+
+  function buildVideoCard(m) {
+    const wrap = document.createElement('div');
+    wrap.className = 'videocard';
+    const video = document.createElement('video');
+    video.src = m.media;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.setAttribute('aria-label', 'Video attachment');
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'videocard__play';
+    play.setAttribute('aria-label', 'Play video');
+    const playLabel = document.createElement('span');
+    playLabel.textContent = 'Play';
+    play.appendChild(playLabel);
+    const bar = document.createElement('div');
+    bar.className = 'videocard__bar';
+    const time = document.createElement('span');
+    time.className = 'videocard__time';
+    time.textContent = '0:00';
+    const dl = document.createElement('button');
+    dl.type = 'button';
+    dl.className = 'videocard__dl';
+    dl.textContent = 'Download';
+    dl.addEventListener('click', () => downloadAttachment(m.media, m.fileName || 'video.mp4'));
+    bar.append(time, dl);
+    wrap.append(video, play, bar);
+
+    video.addEventListener('loadedmetadata', () => {
+      time.textContent = formatDuration(video.duration);
+    });
+    play.addEventListener('click', () => {
+      wrap.classList.add('is-playing');
+      video.controls = true;
+      video.play().catch(() => {});
+    });
+    video.addEventListener('pause', () => {
+      if (video.currentTime === 0) wrap.classList.remove('is-playing');
+    });
+    return wrap;
+  }
+
+  /* ── direct message settings ── */
+
+  function syncDmSettings() {
+    Object.keys(state.dmPrefs || {}).forEach((key) => {
+      const el = document.querySelector('[data-pref="' + key + '"]');
+      if (el) el.checked = !!state.dmPrefs[key];
+    });
+    const summary = $('dmBlockedSummary');
+    if (summary) {
+      const blocked = Array.isArray(state.blocks) ? state.blocks : [];
+      if (!blocked.length) {
+        summary.textContent = 'Nobody is blocked. Right-click a conversation to block someone.';
+      } else {
+        const names = blocked.map((uidValue) => {
+          const peer = dmPeerInfo(uidValue);
+          return '@' + (peer.username || uidValue.slice(0, 6));
+        });
+        summary.textContent = blocked.length + ' blocked: ' + names.join(', ');
+      }
+    }
+    const all = $('dmUnblockAll');
+    if (all) all.disabled = !(state.blocks && state.blocks.length);
+  }
+
+  function openDmSettings() {
+    syncDmSettings();
+    $('dmSettings').hidden = false;
+  }
+
+  function closeDmSettings() {
+    $('dmSettings').hidden = true;
+  }
+
   function openDmPicker() {
     dmPickerQuery = '';
+    dmPickerResults = [];
     if ($('dmPickerSearch')) $('dmPickerSearch').value = '';
-    renderDmPicker();
     $('dmPicker').hidden = false;
+    renderDmPicker();
+    loadMembers('');
     setTimeout(() => $('dmPickerSearch') && $('dmPickerSearch').focus(), 60);
   }
 
   function closeDmPicker() {
     $('dmPicker').hidden = true;
+    clearTimeout(dmPickerTimer);
+  }
+
+  function loadMembers(query) {
+    dmPickerLoading = true;
+    renderDmPicker();
+    const url =
+      '/api/members?self=' + encodeURIComponent(state.uid || '') + '&q=' + encodeURIComponent(query || '');
+    fetch(url, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { members: [] }))
+      .then((data) => {
+        dmPickerResults = Array.isArray(data.members) ? data.members : [];
+        dmPickerLoading = false;
+        renderDmPicker();
+      })
+      .catch(() => {
+        dmPickerLoading = false;
+        renderDmPicker();
+      });
+  }
+
+  function dmPickerMatches() {
+    const query = dmPickerQuery.trim().toLowerCase();
+    if (!query) return dmPickerResults;
+    return dmPickerResults.filter(
+      (u) =>
+        String(u.username || '').toLowerCase().includes(query) ||
+        String(u.displayName || '').toLowerCase().includes(query)
+    );
   }
 
   function renderDmPicker() {
     const list = $('dmPickerList');
     if (!list) return;
-    const query = dmPickerQuery.trim().toLowerCase();
     list.textContent = '';
-    const people = state.online
-      .filter((u) => u.uid !== state.uid)
-      .filter((u) => {
-        if (!query) return true;
-        return (
-          (u.name || '').toLowerCase().includes(query) ||
-          (u.username || '').toLowerCase().includes(query)
-        );
-      })
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    const people = dmPickerMatches();
+    const count = $('dmPickerCount');
+    if (count) count.textContent = people.length + (people.length === 1 ? ' member' : ' members');
+    $('dmPickerEmpty').hidden = people.length > 0 || dmPickerLoading;
 
-    $('dmPickerEmpty').hidden = people.length > 0;
+    if (dmPickerLoading && !people.length) {
+      const loading = document.createElement('li');
+      loading.className = 'dmpicker__loading';
+      loading.textContent = 'Loading members…';
+      list.appendChild(loading);
+      return;
+    }
 
     people.forEach((u) => {
       const li = document.createElement('li');
       li.className = 'dmpicker__item';
+
       const av = document.createElement('span');
       av.className = 'avatar avatar--sm';
-      paintAvatar(av, u.avatar, u.name || u.username, { zoom: u.avatarZoom, x: u.avatarX, y: u.avatarY });
-      const info = document.createElement('span');
-      info.className = 'dmpicker__item-body';
+      paintAvatar(av, u.avatar, u.name || u.username, {
+        zoom: u.avatarZoom,
+        x: u.avatarX,
+        y: u.avatarY,
+      });
+
+      const body = document.createElement('span');
+      body.className = 'dmpicker__item-body';
+      const top = document.createElement('span');
+      top.className = 'dmpicker__item-top';
       const nm = document.createElement('span');
       nm.className = 'dmpicker__item-name';
       nm.textContent = u.name || u.username;
       const hd = document.createElement('span');
       hd.className = 'dmpicker__item-handle';
       hd.textContent = '@' + u.username;
-      info.append(nm, hd);
+      top.append(nm, hd);
+      body.appendChild(top);
+
+      if (u.bio) {
+        const bio = document.createElement('span');
+        bio.className = 'dmpicker__item-bio';
+        bio.textContent = u.bio;
+        body.appendChild(bio);
+      }
+
+      const meta = document.createElement('span');
+      meta.className = 'dmpicker__item-meta';
+      const stateDot = document.createElement('span');
+      stateDot.className = 'dot' + (u.online ? '' : ' dot--soft');
+      meta.appendChild(stateDot);
+      meta.appendChild(document.createTextNode(u.online ? 'Online now' : 'Offline'));
+      if (u.accepting === false) {
+        const off = document.createElement('span');
+        off.className = 'dmpicker__flag';
+        off.textContent = 'Requests off';
+        meta.appendChild(off);
+      }
+      if (isBlocked(u.uid)) {
+        const blk = document.createElement('span');
+        blk.className = 'dmpicker__flag dmpicker__flag--warn';
+        blk.textContent = 'Blocked';
+        meta.appendChild(blk);
+      }
+      body.appendChild(meta);
+
       const go = document.createElement('span');
       go.className = 'dmpicker__item-state';
-      go.textContent = 'Message';
-      li.append(av, info, go);
+      go.textContent = dmConversations().some((c) => c.uid === u.uid) ? 'Open' : 'Message';
+
+      li.append(av, body, go);
       li.addEventListener('click', () => {
         closeDmPicker();
         openDm(u.uid);
@@ -2077,6 +2453,8 @@
     $('dmPickerSearch').addEventListener('input', (event) => {
       dmPickerQuery = event.target.value || '';
       renderDmPicker();
+      clearTimeout(dmPickerTimer);
+      dmPickerTimer = setTimeout(() => loadMembers(dmPickerQuery), 180);
     });
   }
   if ($('dmSearch')) {
@@ -2104,31 +2482,97 @@
   }
   if ($('dmBlockBtn')) $('dmBlockBtn').addEventListener('click', () => blockPeer(dmActive));
   if ($('dmCloseBtn')) $('dmCloseBtn').addEventListener('click', () => closeDm(dmActive));
-  if ($('dmAttachBtn')) $('dmAttachBtn').addEventListener('click', () => $('dmFile').click());
-  if ($('dmFile')) {
-    $('dmFile').addEventListener('change', async (event) => {
+  if ($('dmSettingsBtn')) $('dmSettingsBtn').addEventListener('click', openDmSettings);
+  if ($('dmSettingsClose')) $('dmSettingsClose').addEventListener('click', closeDmSettings);
+  if ($('dmSettingsDone')) $('dmSettingsDone').addEventListener('click', closeDmSettings);
+  if ($('dmSettingsScrim')) $('dmSettingsScrim').addEventListener('click', closeDmSettings);
+  document.querySelectorAll('[data-pref]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const key = el.dataset.pref;
+      state.dmPrefs[key] = el.checked;
+      send({ t: 'dm-prefs', [key]: el.checked });
+      const saved = $('dmSettingsSaved');
+      if (saved) {
+        saved.textContent = 'Saving…';
+        setTimeout(() => (saved.textContent = 'Saved automatically'), 600);
+      }
+      if (key === 'media') renderDmThread({ scroll: false });
+      if (key === 'embeds') renderDmThread({ scroll: false });
+    });
+  });
+  if ($('dmUnblockAll')) {
+    $('dmUnblockAll').addEventListener('click', () => {
+      (state.blocks || []).slice().forEach((uidValue) => send({ t: 'dm-block', uid: uidValue, blocked: false }));
+      state.blocks = [];
+      syncDmSettings();
+      renderDms();
+    });
+  }
+  if ($('dmAttachBtn')) {
+    $('dmAttachBtn').addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleAttachMenu('dmAttachMenu');
+    });
+  }
+  document.querySelectorAll('#dmAttachMenu [data-attach]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hideAttachMenus();
+      const kind = btn.dataset.attach;
+      const input = kind === 'image' ? $('dmFileImage') : kind === 'gif' ? $('dmFileGif') : $('dmFileAny');
+      if (input) input.click();
+    });
+  });
+  ['dmFileImage', 'dmFileGif', 'dmFileAny'].forEach((id) => {
+    const field = $(id);
+    if (!field) return;
+    field.addEventListener('change', async (event) => {
       const file = event.target.files && event.target.files[0];
       event.target.value = '';
       if (!file) return;
       try {
-        if (file.type.startsWith('video/')) {
-          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That video is larger than 25 MB.');
+        if (file.type === 'image/gif') {
+          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That GIF is larger than 25 MB.');
           pendingDmMedia = await readDataUrl(file);
-          pendingDmMediaKind = 'video';
-        } else {
+          pendingDmMediaKind = 'image';
+          pendingDmFileName = file.name;
+          pendingDmFileSize = file.size;
+        } else if (file.type.startsWith('image/')) {
           pendingDmMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
           pendingDmMediaKind = 'image';
+          pendingDmFileName = file.name;
+          pendingDmFileSize = file.size;
+        } else {
+          if (file.size > MAX_FILE_BYTES) throw new Error('That file is larger than 250 MB.');
+          toast('Uploading ' + file.name + '…');
+          const up = await uploadFile(file);
+          pendingDmMedia = up.url;
+          pendingDmMediaKind = up.kind === 'video' ? 'video' : 'file';
+          pendingDmFileName = up.name;
+          pendingDmFileSize = up.size;
         }
+        showDmAttachmentPreview();
         toast('Attachment ready — press Send.');
       } catch (err) {
         toast(err.message || 'That file could not be attached.', 'error');
       }
+    });
+  });
+  if ($('dmFilePreviewClear')) {
+    $('dmFilePreviewClear').addEventListener('click', () => {
+      pendingDmMedia = '';
+      pendingDmMediaKind = '';
+      pendingDmFileName = '';
+      pendingDmFileSize = 0;
+      showDmAttachmentPreview();
     });
   }
 
   document.addEventListener('click', (event) => {
     const menu = $('ctxMenu');
     if (menu && !menu.hidden && !menu.contains(event.target)) closeCtxMenu();
+    if (!event.target.closest('.attachmenu') && !event.target.closest('#attachBtn') && !event.target.closest('#dmAttachBtn')) {
+      hideAttachMenus();
+    }
   });
   document.addEventListener('scroll', closeCtxMenu, true);
   window.addEventListener('resize', closeCtxMenu);
@@ -2549,7 +2993,9 @@
   $('signOut').addEventListener('click', async () => {
     const ok = await confirmDialog({
       title: 'Sign out of this session?',
-      text: 'Your identity and messages stay on the server. Sign back in with your username and password.',
+      text: 'You will be returned to the access screen and this device will stop receiving messages.',
+      detail:
+        'Your identity, messages and direct conversations stay on the server. Sign back in with your username and password to pick up where you left off.',
       okLabel: 'Sign out',
       danger: false,
     });
@@ -2973,12 +3419,18 @@
   lbImg.addEventListener('pointercancel', endLightboxDrag);
   lbImg.addEventListener('dblclick', resetLightboxView);
 
+  /* Clicking anywhere that is not the image closes the viewer — including the
+   * stage padding around a zoomed image, which used to swallow the click. */
   $('lightbox').addEventListener('click', (event) => {
-    if (event.target === $('lightbox') && !lbView.moved) closeLightbox();
+    if (event.target === $('lightbox') || event.target === lbStage) closeLightbox();
+  });
+  lbStage.addEventListener('click', (event) => {
+    if (event.target === lbStage) closeLightbox();
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (replyTarget) clearReply();
     if (!$('lightbox').hidden) closeLightbox();
     if (!$('profileCard').hidden) closeProfileCard();
     if (!$('modal').hidden) closeModal(false);
@@ -3613,8 +4065,57 @@
 
   /* ───────────────────────────────── boot ────────────────────────────── */
 
+  /* ── soft update notice ── */
+
+  let updatePoll = null;
+  let updateCountdown = null;
+  let updateDismissedAt = 0;
+
+  function showUpdateNotice() {
+    const bar = $('updateBar');
+    if (!bar || !bar.hidden) return;
+    if (Date.now() - updateDismissedAt < 10 * 60 * 1000) return;
+    bar.hidden = false;
+    let left = 20;
+    const count = $('updateCount');
+    if (count) count.textContent = String(left);
+    clearInterval(updateCountdown);
+    updateCountdown = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(updateCountdown);
+        location.reload();
+        return;
+      }
+      if (count) count.textContent = String(left);
+    }, 1000);
+  }
+
+  function startUpdateWatch() {
+    const check = () =>
+      fetch('/api/version', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.version && data.version !== BUILD_VERSION) showUpdateNotice();
+        })
+        .catch(() => {});
+    check();
+    clearInterval(updatePoll);
+    updatePoll = setInterval(check, 30000);
+  }
+
+  if ($('updateNow')) $('updateNow').addEventListener('click', () => location.reload());
+  if ($('updateLater')) {
+    $('updateLater').addEventListener('click', () => {
+      clearInterval(updateCountdown);
+      $('updateBar').hidden = true;
+      updateDismissedAt = Date.now();
+    });
+  }
+
   function boot() {
     loadPrefs();
+    startUpdateWatch();
 
     /* no native context menu anywhere in the console */
     document.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -3627,7 +4128,6 @@
       api('/api/me?token=' + encodeURIComponent(token))
         .then((result) => {
           applyProfile(result.profile);
-          showBoot('Loading your workspace…');
           enterConsole();
         })
         .catch(() => {
