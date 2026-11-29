@@ -9,8 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=6.1.1" />
-<link rel="stylesheet" href="v6.css?v=6.1.1" />
+<link rel="stylesheet" href="styles.css?v=6.2.0" />
+<link rel="stylesheet" href="v6.css?v=6.2.0" />
+<link rel="stylesheet" href="v6.2.css?v=6.2.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -81,7 +82,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 6.1.0</span>
+      <span class="auth__foot-item">Build 6.2.0</span>
     </div>
   </div>
 
@@ -247,14 +248,20 @@
           <div class="side__head">
             <span class="side__title">Online</span>
             <span class="side__count" id="onlineCount">0</span>
+            <button type="button" class="side__toggle" id="sideToggle" aria-pressed="false" title="Hide members list" aria-label="Hide members list">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+            </button>
           </div>
           <ul class="people" id="peopleList"></ul>
         </aside>
 
         <div class="chat__main">
           <div class="chat__head">
-            <div>
-              <p class="chat__sub" id="chatSub">Shared room — everyone sees this live</p>
+            <div class="chat__head-left">
+              <button type="button" class="side__reopen" id="sideReopen" aria-pressed="true" title="Show members list">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z"/><path d="M6 3.5v9"/><path d="M10 7l-2 2 2 2"/></svg>
+                <span>Members</span>
+              </button>
             </div>
             <div class="chat__head-right">
               <span class="pill" id="chatCount">0 messages</span>
@@ -324,9 +331,6 @@
 
         <form class="notepad" id="doxForm">
           <div class="notepad__bar">
-            <span class="notepad__dot"></span>
-            <span class="notepad__dot"></span>
-            <span class="notepad__dot"></span>
             <span class="notepad__file">entry.txt</span>
             <span class="notepad__meta" id="doxCount">0 / 6000</span>
           </div>
@@ -385,8 +389,21 @@
           </div>
           <div class="webhooks__body" id="webhookBody">
             <div class="webhook-create">
-              <input class="input" id="webhookLabel" maxlength="40" placeholder="Label (e.g. script-01)" aria-label="Webhook label" />
-              <button type="button" class="btn btn--solid btn--sm" id="webhookCreate">Create webhook</button>
+              <div class="webhook-create__main">
+                <input class="input" id="webhookLabel" maxlength="40" placeholder="Name this webhook (optional)" aria-label="Webhook name" />
+                <div class="webhook-create__image">
+                  <div class="webhook-create__thumb" id="webhookThumb" aria-hidden="true">
+                    <svg viewBox="0 0 20 20"><path d="M3 5.5h14v9H3z"/><path d="M3 12l4-3.5 3.5 3 2.5-2 4 3"/><circle cx="7" cy="8" r="1.2"/></svg>
+                  </div>
+                  <button type="button" class="btn btn--ghost btn--sm" id="webhookImagePick">Image / GIF</button>
+                  <button type="button" class="webhook-create__clear" id="webhookImageClear" hidden aria-label="Remove image">
+                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+                  </button>
+                </div>
+                <button type="button" class="btn btn--solid btn--sm" id="webhookCreate">Create webhook</button>
+              </div>
+              <input type="file" id="webhookImageFile" accept="image/*" hidden />
+              <p class="webhook-create__hint">Name and image are optional. The image becomes the avatar on entries this webhook posts.</p>
             </div>
             <div class="webhook-list" id="webhookList"></div>
             <div class="webhook-doc">
@@ -548,41 +565,42 @@
         <div class="card">
           <div class="card__head"><h3>Preferences</h3></div>
           <div class="card__body">
-            <label class="toggle">
-              <span class="toggle__text">
-                <span class="toggle__label">Notification sound</span>
-                <span class="toggle__hint">A short tone when a message arrives from someone else.</span>
-              </span>
-              <input type="checkbox" id="prefSound" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
-            </label>
-
-            <label class="toggle">
-              <span class="toggle__text">
-                <span class="toggle__label">Enter sends the message</span>
-                <span class="toggle__hint">Off means Enter inserts a new line and you send with the button.</span>
-              </span>
-              <input type="checkbox" id="prefEnter" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
-            </label>
-
-            <label class="toggle">
-              <span class="toggle__text">
-                <span class="toggle__label">Compact messages</span>
-                <span class="toggle__hint">Tighter spacing so more of the thread fits on screen.</span>
-              </span>
-              <input type="checkbox" id="prefCompact" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
-            </label>
-
-            <label class="toggle">
-              <span class="toggle__text">
-                <span class="toggle__label">Reduce motion</span>
-                <span class="toggle__hint">Disables transitions and entrance animations.</span>
-              </span>
-              <input type="checkbox" id="prefMotion" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
-            </label>
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefSoundLabel">Notification sound</span>
+                <span class="pref-row__hint">A short tone when a message arrives from someone else.</span>
+              </div>
+              <button type="button" class="switch" id="prefSound" role="switch" aria-checked="false" aria-labelledby="prefSoundLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </div>
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefEnterLabel">Enter sends the message</span>
+                <span class="pref-row__hint">Off means Enter inserts a new line and you send with the button.</span>
+              </div>
+              <button type="button" class="switch" id="prefEnter" role="switch" aria-checked="false" aria-labelledby="prefEnterLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </div>
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefCompactLabel">Compact messages</span>
+                <span class="pref-row__hint">Tighter spacing so more of the thread fits on screen.</span>
+              </div>
+              <button type="button" class="switch" id="prefCompact" role="switch" aria-checked="false" aria-labelledby="prefCompactLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </div>
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefMotionLabel">Reduce motion</span>
+                <span class="pref-row__hint">Disables transitions and entrance animations.</span>
+              </div>
+              <button type="button" class="switch" id="prefMotion" role="switch" aria-checked="false" aria-labelledby="prefMotionLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -609,9 +627,6 @@
 <!-- ─────────── CONFIRM MODAL ─────────── -->
 <div class="modal" id="modal" hidden>
   <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <div class="modal__icon" id="modalIcon">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12"/></svg>
-    </div>
     <h3 class="modal__title" id="modalTitle">Delete this message for everyone?</h3>
     <p class="modal__text" id="modalText">It will be replaced with a notice for two minutes, then removed entirely.</p>
     <div class="modal__actions">
@@ -658,6 +673,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=6.1.1"></script>
+<script src="app.js?v=6.2.0"></script>
 </body>
 </html>

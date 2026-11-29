@@ -760,8 +760,15 @@
     });
     document.querySelectorAll('.panel').forEach((panel) => {
       const on = panel.id === `panel-${name}`;
+      panel.classList.remove('is-leaving');
       panel.classList.toggle('is-active', on);
       panel.hidden = !on;
+      if (on) {
+        // restart the entrance animation so every switch feels deliberate
+        panel.classList.remove('panel-enter');
+        void panel.offsetWidth;
+        panel.classList.add('panel-enter');
+      }
     });
     if (name === 'chatroom') renderChat({ scroll: true });
     if (name === 'doxes') renderDoxes();
@@ -771,6 +778,38 @@
 
   tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
   $('meBtn').addEventListener('click', () => activate('settings'));
+
+  /* ───────────────────────────── members sidebar toggle ───────────────────────────── */
+
+  const LS_SIDE = 'crossroads.sidebar';
+
+  function applySidebar(hidden, persist) {
+    const chat = document.querySelector('.chat');
+    if (!chat) return;
+    chat.classList.toggle('is-side-hidden', hidden);
+    const btn = $('sideToggle');
+    if (btn) {
+      btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+      btn.title = hidden ? 'Show members list' : 'Hide members list';
+      btn.setAttribute('aria-label', btn.title);
+    }
+    const reopen = $('sideReopen');
+    if (reopen) reopen.hidden = !hidden;
+    if (persist) {
+      try { localStorage.setItem(LS_SIDE, hidden ? 'hidden' : 'shown'); } catch (_) {}
+    }
+  }
+
+  let sideHidden = false;
+  try { sideHidden = localStorage.getItem(LS_SIDE) === 'hidden'; } catch (_) {}
+  applySidebar(sideHidden, false);
+  function toggleSidebar() {
+    sideHidden = !sideHidden;
+    applySidebar(sideHidden, true);
+  }
+
+  if ($('sideToggle')) $('sideToggle').addEventListener('click', toggleSidebar);
+  if ($('sideReopen')) $('sideReopen').addEventListener('click', toggleSidebar);
 
   /* ──────────────────────────── chat render ──────────────────────────── */
 
@@ -1419,15 +1458,23 @@
     } catch (_) {
       /* ignore */
     }
-    $('prefSound').checked = prefs.sound;
-    $('prefEnter').checked = prefs.enter;
-    $('prefCompact').checked = prefs.compact;
-    $('prefMotion').checked = prefs.motion;
+    syncPrefSwitches();
     applyPrefs();
+  }
+
+  function syncPrefSwitches() {
+    const map = { prefSound: prefs.sound, prefEnter: prefs.enter, prefCompact: prefs.compact, prefMotion: prefs.motion };
+    Object.keys(map).forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.setAttribute('aria-checked', map[id] ? 'true' : 'false');
+      el.classList.toggle('is-on', Boolean(map[id]));
+    });
   }
 
   function savePrefs() {
     localStorage.setItem(LS_PREFS, JSON.stringify(prefs));
+    syncPrefSwitches();
     applyPrefs();
   }
 
@@ -1439,23 +1486,21 @@
       : 'Enter adds a new line · Use the Send button';
   }
 
-  $('prefSound').addEventListener('change', () => {
-    prefs.sound = $('prefSound').checked;
-    savePrefs();
-    if (prefs.sound) chime(true);
-  });
-  $('prefEnter').addEventListener('change', () => {
-    prefs.enter = $('prefEnter').checked;
-    savePrefs();
-  });
-  $('prefCompact').addEventListener('change', () => {
-    prefs.compact = $('prefCompact').checked;
-    savePrefs();
-  });
-  $('prefMotion').addEventListener('change', () => {
-    prefs.motion = $('prefMotion').checked;
-    savePrefs();
-  });
+  function bindSwitch(id, key, after) {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('click', (event) => {
+      event.preventDefault();
+      prefs[key] = !prefs[key];
+      savePrefs();
+      if (after) after();
+    });
+  }
+
+  bindSwitch('prefSound', 'sound', () => { if (prefs.sound) chime(true); });
+  bindSwitch('prefEnter', 'enter');
+  bindSwitch('prefCompact', 'compact');
+  bindSwitch('prefMotion', 'motion');
 
   let audioCtx = null;
   function chime(force) {
@@ -1541,10 +1586,6 @@
     $('countDox').textContent = String(state.doxes.length);
     $('countMembers').textContent = String(state.online.length);
     $('chatCount').textContent = `${live} ${live === 1 ? 'message' : 'messages'}`;
-    $('chatSub').textContent =
-      state.online.length > 1
-        ? `${state.online.length} members connected — messages appear live`
-        : 'Shared room — everyone sees this live';
   }
 
   function renderAll() {
@@ -1915,15 +1956,29 @@
 
       const ident = document.createElement('div');
       ident.className = 'webhook-item__ident';
-      const dot = document.createElement('span');
-      dot.className = 'webhook-item__live';
+
+      const avatar = document.createElement('span');
+      avatar.className = 'webhook-item__avatar';
+      if (hook.image) {
+        const img = document.createElement('img');
+        img.src = hook.image;
+        img.alt = '';
+        avatar.appendChild(img);
+      } else {
+        avatar.textContent = (hook.label || 'W').trim().charAt(0).toUpperCase() || 'W';
+      }
+
+      const nameWrap = document.createElement('span');
+      nameWrap.className = 'webhook-item__name';
       const label = document.createElement('span');
       label.className = 'webhook-item__label';
       label.textContent = hook.label || 'webhook';
       const badge = document.createElement('span');
       badge.className = 'webhook-badge';
       badge.textContent = 'live';
-      ident.append(dot, label, badge);
+      nameWrap.append(label, badge);
+
+      ident.append(avatar, nameWrap);
 
       const actions = document.createElement('div');
       actions.className = 'webhook-item__actions';
@@ -1984,10 +2039,55 @@
     refreshWebhookSample();
   }
 
+  let draftWebhookImage = '';
+
+  function syncWebhookDraft() {
+    const thumb = $('webhookThumb');
+    if (!thumb) return;
+    thumb.textContent = '';
+    if (draftWebhookImage) {
+      const img = document.createElement('img');
+      img.src = draftWebhookImage;
+      img.alt = '';
+      thumb.appendChild(img);
+      thumb.classList.add('has-image');
+    } else {
+      thumb.innerHTML =
+        '<svg viewBox="0 0 20 20"><path d="M3 5.5h14v9H3z"/><path d="M3 12l4-3.5 3.5 3 2.5-2 4 3"/><circle cx="7" cy="8" r="1.2"/></svg>';
+      thumb.classList.remove('has-image');
+    }
+    if ($('webhookImageClear')) $('webhookImageClear').hidden = !draftWebhookImage;
+  }
+
+  $('webhookImagePick').addEventListener('click', () => $('webhookImageFile').click());
+
+  $('webhookImageFile').addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      draftWebhookImage = await prepareUpload(file, 256, true, 2 * 1024 * 1024);
+      syncWebhookDraft();
+    } catch (err) {
+      toast(err.message || 'That image could not be used.', 'error');
+    }
+  });
+
+  if ($('webhookImageClear')) {
+    $('webhookImageClear').addEventListener('click', () => {
+      draftWebhookImage = '';
+      syncWebhookDraft();
+    });
+  }
+
+  syncWebhookDraft();
+
   $('webhookCreate').addEventListener('click', () => {
     const label = ($('webhookLabel').value || '').trim();
-    send({ t: 'webhook-create', label });
+    send({ t: 'webhook-create', label, image: draftWebhookImage });
     $('webhookLabel').value = '';
+    draftWebhookImage = '';
+    syncWebhookDraft();
   });
 
   $('webhookLabel').addEventListener('keydown', (event) => {

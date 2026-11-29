@@ -29,6 +29,7 @@ const LIMITS = {
   doxes: 250,
   webhooks: 20,
   webhookLabel: 40,
+  webhookImage: 8 * 1024 * 1024,
 };
 
 const TOMBSTONE_MS = 2 * 60 * 1000;
@@ -77,6 +78,12 @@ const PURGE_ACCOUNT_UIDS = new Set([
   'bd6ec093c79bb4819b', // bravo9642
 ]);
 
+/* Entries the owner asked to be removed. Matched by immutable id so a stale
+ * instance can never bring them back. */
+const PURGE_DOX_IDS = new Set([
+  '128de78f2cb3af65d6', // Entry 002 — Lagos node
+]);
+
 /* ---------------------------------------------------------------- state -- */
 
 let state = { messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {} };
@@ -91,6 +98,7 @@ function sanitizeState(target) {
 
   const before = target.messages.length;
   target.messages = target.messages.filter((m) => m && !PURGE_MESSAGE_IDS.has(m.id));
+  target.doxes = target.doxes.filter((d) => d && !PURGE_DOX_IDS.has(d.id));
 
   for (const key of Object.keys(target.accounts)) {
     const acc = target.accounts[key];
@@ -227,6 +235,7 @@ function publicWebhook(hook) {
     label: hook.label || '',
     createdAt: hook.createdAt || 0,
     regeneratedAt: hook.regeneratedAt || 0,
+    image: hook.image || '',
     url: webhookUrl(hook.token),
   };
 }
@@ -345,7 +354,7 @@ app.get('/healthz', (_req, res) =>
     clients: sockets.size,
     durable: storage.enabled,
     store: storage.enabled ? storage.repo : '',
-    build: '6.1.0',
+    build: '6.2.0',
   })
 );
 
@@ -526,10 +535,10 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
     uid: hook.uid,
     username: owner.username || '',
     name: displayName || owner.displayName || owner.username || 'Webhook',
-    avatar: owner.avatar || '',
-    avatarZoom: owner.avatarZoom || 100,
-    avatarX: owner.avatarX == null ? 50 : owner.avatarX,
-    avatarY: owner.avatarY == null ? 50 : owner.avatarY,
+    avatar: hook.image || owner.avatar || '',
+    avatarZoom: hook.image ? 100 : (owner.avatarZoom || 100),
+    avatarX: hook.image ? 50 : (owner.avatarX == null ? 50 : owner.avatarX),
+    avatarY: hook.image ? 50 : (owner.avatarY == null ? 50 : owner.avatarY),
     title: title || (hook.label ? `Webhook \u00b7 ${hook.label}` : 'Webhook payload'),
     body: bodyText,
     at: Date.now(),
@@ -724,6 +733,9 @@ wss.on('connection', (ws) => {
         label: clean(msg.label, LIMITS.webhookLabel) || `hook-${mine.length + 1}`,
         createdAt: Date.now(),
       };
+      if (isDataImage(msg.image) && msg.image.length <= LIMITS.webhookImage) {
+        hook.image = msg.image;
+      }
       state.webhooks[key] = hook;
       persist();
       send(ws, { t: 'webhook-created', webhook: publicWebhook(hook) });
