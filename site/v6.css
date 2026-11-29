@@ -541,6 +541,29 @@ body {
   .search input { width: 100%; }
   .messages { padding: 14px 12px 8px; }
   .msg { padding: 8px 10px; margin: 0 -10px 2px; }
+  /* touch devices have no hover: show compact, inline action buttons instead
+     of a full-width empty pill */
+  .msg__actions {
+    display: inline-flex;
+    width: auto;
+    position: static;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin-top: 6px;
+  }
+  .msg__action { width: 30px; height: 30px; background: var(--panel-2); }
+  .chat__head { flex-wrap: nowrap; }
+  .chat__head > div:first-child { min-width: 0; flex: 1; }
+  .chat__sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chat__head .pill { font-size: 10px; flex: none; }
   .composer { padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); }
   #composerHint { display: none; }
   .composer__meta { justify-content: flex-end; }
@@ -564,4 +587,280 @@ body {
   .brand span { font-size: 12px; }
   .me__name { max-width: 84px; }
   .webhook-item__date { display: none; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   v6.1 — no auth flash, softer motion, wider surfaces, webhook + dox layout
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── no auth flash while a stored session is being verified ─────────────── */
+html.is-restoring .screen--auth,
+html.is-restoring .screen--setup { display: none !important; }
+html.is-restoring body { background: var(--bg); }
+html.is-restoring::after {
+  content: "";
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 2px solid var(--line-3);
+  border-top-color: var(--accent);
+  animation: restoreSpin 0.9s linear infinite;
+  z-index: 60;
+}
+@keyframes restoreSpin { to { transform: rotate(360deg); } }
+
+/* ── theme fidelity: stop hardcoded neutrals leaking through ────────────── */
+.msg__text { color: var(--text); }
+.msg__actions { background: var(--panel-2); border-color: var(--line-2); }
+.msg:hover { background: rgba(255, 255, 255, 0.028); }
+.dox:hover { background: var(--panel-2); }
+.toast { background: var(--panel-2); }
+.composer__preview, .modal__card, .editor__card { background-color: var(--panel); }
+body { background: var(--bg); }
+
+/* ── softer, slower motion ─────────────────────────────────────────────── */
+@keyframes msgRise {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panelRise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes appRise {
+  from { opacity: 0; transform: scale(0.998); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes screenRise {
+  from { opacity: 0; transform: translateY(10px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toastRise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rowIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.msg { animation-duration: 0.55s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.panel.is-active { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.app { animation-duration: 0.7s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.screen--auth, .screen--setup { animation-duration: 0.8s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.dox, .member, .person, .theme, .webhook-item { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.modal__card, .editor__card { animation-duration: 0.45s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+.toast { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1); }
+
+.btn, .tab, .theme, .dox, .member, .webhook-item, .person, .me, .input, .composer__field {
+  transition-duration: 0.26s;
+  transition-timing-function: cubic-bezier(0.22, 0.61, 0.24, 1);
+}
+.dox:hover { transform: none; }
+.theme:hover { transform: none; }
+
+/* ── wider surfaces inside every tab ───────────────────────────────────── */
+.page { max-width: 1360px; padding: 32px 44px 56px; }
+.page--narrow { max-width: 1180px; }
+.submit { max-width: 1180px; padding: 32px 44px 56px; }
+.chat { grid-template-columns: 268px 1fr; }
+.messages { padding: 24px 34px 14px; }
+.composer { padding: 14px 34px 22px; }
+.page__head { margin-bottom: 26px; }
+.card__body { padding: 22px 24px; }
+.card__head { padding: 16px 24px; }
+.doxes { gap: 14px; }
+.members { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+
+/* ── chat time dividers ────────────────────────────────────────────────── */
+.msg-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 12px;
+  animation: fadeIn 0.5s ease both;
+}
+.msg-divider__line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line-2), transparent);
+}
+.msg-divider__label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+  white-space: nowrap;
+}
+.chat__head { padding: 14px 24px; }
+
+/* ── doxes: two-column gallery on wide screens ─────────────────────────── */
+.doxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+  align-items: start;
+}
+.dox {
+  position: relative;
+  padding: 18px 20px 20px;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.dox::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: linear-gradient(180deg, var(--accent-line), transparent 70%);
+  opacity: 0.55;
+}
+.dox__head { margin-bottom: 12px; }
+.dox__title { font-size: 15px; letter-spacing: -0.012em; }
+.dox__body {
+  max-height: 220px;
+  overflow: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.dox__id {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* ── webhooks: card grid with icon actions ─────────────────────────────── */
+.webhooks { border-radius: 20px; }
+.webhooks__body { padding: 20px 24px 24px; gap: 16px; }
+.webhook-create { gap: 12px; }
+.webhook-create .input { height: 40px; }
+.webhook-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+.webhook-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px dashed var(--line-2);
+  border-radius: 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.webhook-empty__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-4);
+  flex: none;
+}
+.webhook-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 65%), var(--panel-2);
+  transition: border-color 0.26s ease, background 0.26s ease;
+}
+.webhook-item:hover { border-color: var(--line-2); }
+.webhook-item__top { display: flex; align-items: center; gap: 10px; }
+.webhook-item__ident { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.webhook-item__live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(158, 201, 174, 0.12);
+  flex: none;
+}
+.webhook-item__label {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.webhook-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ok);
+  border: 1px solid rgba(158, 201, 174, 0.28);
+  background: rgba(158, 201, 174, 0.09);
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.webhook-item__actions { margin-left: auto; display: flex; gap: 4px; }
+.webhook-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.22s ease, background 0.22s ease, border-color 0.22s ease;
+}
+.webhook-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.webhook-icon:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); }
+.webhook-icon--danger:hover { color: var(--fail); border-color: rgba(226, 156, 146, 0.35); }
+.webhook-item__url input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -0.01em;
+}
+.webhook-item__url input:focus { outline: none; border-color: var(--accent-line); color: var(--text); }
+.webhook-item__meta { font-size: 10.5px; color: var(--text-4); font-family: var(--mono); letter-spacing: 0.02em; }
+.webhook-doc { border-radius: 16px; background: rgba(0, 0, 0, 0.22); }
+.webhook-doc__head { padding: 11px 14px; }
+.webhook-doc pre { padding: 14px; font-size: 11.5px; line-height: 1.75; }
+.webhook-doc__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 13px;
+}
+.webhook-doc__chip {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.webhook-doc__note { font-size: 10.5px; color: var(--text-4); margin-left: auto; }
+
+@media (max-width: 1100px) {
+  .page { padding: 26px 26px 48px; }
+  .submit { padding: 26px 26px 48px; }
+  .messages { padding: 20px 22px 12px; }
+  .composer { padding: 12px 22px 18px; }
+  .doxes { grid-template-columns: 1fr; }
+  .webhook-list { grid-template-columns: 1fr; }
 }

@@ -226,6 +226,7 @@ function publicWebhook(hook) {
     token: hook.token,
     label: hook.label || '',
     createdAt: hook.createdAt || 0,
+    regeneratedAt: hook.regeneratedAt || 0,
     url: webhookUrl(hook.token),
   };
 }
@@ -344,7 +345,7 @@ app.get('/healthz', (_req, res) =>
     clients: sockets.size,
     durable: storage.enabled,
     store: storage.enabled ? storage.repo : '',
-    build: '6.0.0',
+    build: '6.1.0',
   })
 );
 
@@ -477,8 +478,27 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
   const owner = accountByUid(hook.uid) || {};
   let title = '';
   let bodyText = '';
+  let displayName = '';
+
+  /* Discord-compatible shape: { content, username, avatar_url, embeds: [...] } */
+  const embedText = (embed) => {
+    if (!embed || typeof embed !== 'object') return '';
+    const bits = [];
+    if (embed.title) bits.push(`**${String(embed.title)}**`);
+    if (embed.description) bits.push(String(embed.description));
+    if (Array.isArray(embed.fields)) {
+      embed.fields.forEach((f) => {
+        if (!f) return;
+        bits.push(`${f.name || 'field'}: ${f.value == null ? '' : f.value}`);
+      });
+    }
+    if (embed.footer && embed.footer.text) bits.push(`_${embed.footer.text}_`);
+    return bits.join('\n');
+  };
+
   if (payload && typeof payload === 'object') {
     title = clean(payload.title || payload.subject || payload.name || '', LIMITS.doxTitle);
+    displayName = clean(payload.username || payload.display_name || '', LIMITS.display);
     const candidate =
       payload.body !== undefined ? payload.body
       : payload.message !== undefined ? payload.message
@@ -487,7 +507,14 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
       : payload.data;
     if (typeof candidate === 'string') bodyText = candidate;
     else if (candidate !== undefined) bodyText = JSON.stringify(candidate, null, 2);
-    else bodyText = JSON.stringify(payload, null, 2);
+
+    const embeds = Array.isArray(payload.embeds) ? payload.embeds : payload.embed ? [payload.embed] : [];
+    if (embeds.length) {
+      const rendered = embeds.map(embedText).filter(Boolean).join('\n\n');
+      if (rendered) bodyText = bodyText ? `${bodyText}\n\n${rendered}` : rendered;
+      if (!title && embeds[0] && embeds[0].title) title = clean(embeds[0].title, LIMITS.doxTitle);
+    }
+    if (!bodyText) bodyText = JSON.stringify(payload, null, 2);
   } else if (typeof payload === 'string') {
     bodyText = payload;
   }
@@ -498,7 +525,7 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
     id: uid(),
     uid: hook.uid,
     username: owner.username || '',
-    name: owner.displayName || owner.username || 'Webhook',
+    name: displayName || owner.displayName || owner.username || 'Webhook',
     avatar: owner.avatar || '',
     avatarZoom: owner.avatarZoom || 100,
     avatarX: owner.avatarX == null ? 50 : owner.avatarX,
@@ -538,7 +565,17 @@ function sniffImageType(buffer) {
   return 'application/octet-stream';
 }
 
-app.use(express.static(path.join(ROOT, 'site'), { extensions: ['html'], maxAge: '1h' }));
+app.use(express.static(path.join(ROOT, 'site'), {
+  extensions: ['html'],
+  maxAge: '1h',
+  setHeaders(res, filePath) {
+    // Never let HTML/JS/CSS go stale across deploys — that caused the
+    // "auth screen flash" and old-UI-after-update reports.
+    if (/\.(html|js|css|webmanifest)$/i.test(filePath) || filePath.endsWith('/')) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+  },
+}));
 
 /* ---------------------------------------------------------------- socket -- */
 
@@ -699,6 +736,19 @@ wss.on('connection', (ws) => {
       delete state.webhooks[msg.token];
       persist();
       send(ws, { t: 'webhook-deleted', token: msg.token });
+      return;
+    }
+
+    if (msg.t === 'webhook-regen') {
+      const hook = state.webhooks[msg.token];
+      if (!hook || hook.uid !== account.uid) return;
+      const nextKey = webhookToken();
+      delete state.webhooks[msg.token];
+      hook.token = nextKey;
+      hook.regeneratedAt = Date.now();
+      state.webhooks[nextKey] = hook;
+      persist();
+      send(ws, { t: 'webhook-regenerated', oldToken: msg.token, webhook: publicWebhook(hook) });
       return;
     }
 

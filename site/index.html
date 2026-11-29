@@ -9,16 +9,28 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css" />
-<link rel="stylesheet" href="v6.css" />
+<link rel="stylesheet" href="styles.css?v=6.1.1" />
+<link rel="stylesheet" href="v6.css?v=6.1.1" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 <link rel="manifest" href="manifest.webmanifest" />
-<script src="https://sites.super.myninja.ai/_assets/ninja-daytona-script.js"></script>
 </head>
 <body class="is-locked">
+<script>
+  (function () {
+    try {
+      var token = localStorage.getItem('crossroads.token');
+      var granted = localStorage.getItem('crossroads.session') === 'granted';
+      if (token && granted) {
+        document.documentElement.classList.add('is-restoring');
+        var theme = localStorage.getItem('crossroads.theme');
+        if (theme) document.documentElement.setAttribute('data-theme', theme);
+      }
+    } catch (e) {}
+  })();
+</script>
 
 <div class="site-bg" id="siteBg" aria-hidden="true"><div class="site-bg__scrim"></div></div>
 <div class="grain" aria-hidden="true"></div>
@@ -28,11 +40,7 @@
   <div class="auth" id="authCard">
     <div class="auth__bar">
       <div class="auth__brand">
-        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
-        <div>
-          <div class="auth__name">CROSSROADS</div>
-          <div class="auth__sub">Secure access terminal</div>
-        </div>
+        <div class="auth__sub">Secure access terminal</div>
       </div>
       <div class="auth__state"><span class="dot"></span>Operational</div>
     </div>
@@ -73,7 +81,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 6.0.0</span>
+      <span class="auth__foot-item">Build 6.1.0</span>
     </div>
   </div>
 
@@ -88,11 +96,7 @@
   <div class="setup">
     <div class="setup__bar">
       <div class="auth__brand">
-        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
-        <div>
-          <div class="auth__name">CROSSROADS</div>
-          <div class="auth__sub">Identity</div>
-        </div>
+        <div class="auth__sub">Identity</div>
       </div>
       <div class="auth__state"><span class="dot"></span>Code accepted</div>
     </div>
@@ -210,12 +214,7 @@
 <div class="app" id="app" hidden>
 
   <header class="topbar">
-    <div class="topbar__left">
-      <div class="brand">
-        <svg class="mark mark--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
-        <span>CROSSROADS</span>
-      </div>
-    </div>
+    <div class="topbar__left" aria-hidden="true"></div>
 
     <nav class="tabs" role="tablist" aria-label="Console sections">
       <button class="tab is-active" role="tab" aria-selected="true" data-tab="chatroom" id="tab-chatroom">
@@ -250,21 +249,11 @@
             <span class="side__count" id="onlineCount">0</span>
           </div>
           <ul class="people" id="peopleList"></ul>
-          <div class="side__foot">
-            <div class="side__room">
-              <span class="side__hash">#</span>
-              <div>
-                <div class="side__room-name">general</div>
-                <div class="side__room-sub">Open to all members</div>
-              </div>
-            </div>
-          </div>
         </aside>
 
         <div class="chat__main">
           <div class="chat__head">
             <div>
-              <h2 class="chat__title"># general</h2>
               <p class="chat__sub" id="chatSub">Shared room — everyone sees this live</p>
             </div>
             <div class="chat__head-right">
@@ -405,7 +394,13 @@
                 <span>Send from your code</span>
                 <button type="button" class="webhook-doc__copy" id="webhookCopySample">Copy</button>
               </div>
-              <pre id="webhookSample">curl -X POST &lt;your webhook URL&gt; -H "Content-Type: application/json" -d '{"title":"hello","body":"data from my script"}'</pre>
+              <pre id="webhookSample">curl -X POST <your webhook URL> -H "Content-Type: application/json" -d '{"content":"hello from my script","username":"recon-bot"}'</pre>
+              <div class="webhook-doc__foot">
+                <span class="webhook-doc__chip">content</span>
+                <span class="webhook-doc__chip">username</span>
+                <span class="webhook-doc__chip">embeds</span>
+                <span class="webhook-doc__note">Discord-style JSON. Plain text works too.</span>
+              </div>
             </div>
           </div>
         </div>
@@ -663,6 +658,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=6.1.1"></script>
 </body>
 </html>

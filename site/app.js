@@ -458,6 +458,12 @@
         toast('Webhook created.');
         break;
 
+      case 'webhook-regenerated':
+        state.webhooks = state.webhooks.map((h) => (h.token === msg.oldToken ? msg.webhook : h));
+        renderWebhooks();
+        toast('Webhook URL regenerated.');
+        break;
+
       case 'webhook-deleted':
         state.webhooks = state.webhooks.filter((h) => h.token !== msg.token);
         renderWebhooks();
@@ -518,6 +524,7 @@
   /* ───────────────────────────── screens ─────────────────────────────── */
 
   function showScreen(which) {
+    document.documentElement.classList.remove('is-restoring');
     $('screenAuth').hidden = which !== 'auth';
     $('screenSetup').hidden = which !== 'setup';
     $('app').hidden = which !== 'app';
@@ -788,8 +795,13 @@
 
     let lastUid = null;
     let lastAt = 0;
+    const GAP = 10 * 60 * 1000;
 
     state.messages.forEach((m) => {
+      if (!lastAt || m.at - lastAt >= GAP) {
+        messagesEl.appendChild(buildTimeDivider(m.at));
+        lastUid = null;
+      }
       const grouped = m.uid === lastUid && m.at - lastAt < 5 * 60 * 1000;
       messagesEl.appendChild(buildMessage(m, grouped));
       lastUid = m.uid;
@@ -798,6 +810,28 @@
 
     if (stick) requestAnimationFrame(() => (messagesEl.scrollTop = messagesEl.scrollHeight));
     updateCounts();
+  }
+
+  function dayLabel(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const yesterday = new Date(now.getTime() - 86400000).toDateString() === d.toDateString();
+    if (sameDay) return 'Today';
+    if (yesterday) return 'Yesterday';
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function buildTimeDivider(ts) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-divider';
+    const line = document.createElement('span');
+    line.className = 'msg-divider__line';
+    const label = document.createElement('span');
+    label.className = 'msg-divider__label';
+    label.textContent = `${dayLabel(ts)} · ${timeOf(ts)}`;
+    wrap.append(line, label, line.cloneNode());
+    return wrap;
   }
 
   function buildMessage(m, grouped) {
@@ -1541,6 +1575,11 @@
     const theme = THEME_NAMES[name] ? name : 'ember';
     state.theme = theme;
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('crossroads.theme', theme);
+    } catch (_) {
+      /* ignore */
+    }
     if ($('themeName')) $('themeName').textContent = THEME_NAMES[theme];
     document.querySelectorAll('#themeGrid .theme').forEach((btn) => {
       const on = btn.dataset.theme === theme;
@@ -1813,13 +1852,17 @@
     return state.webhooks.length ? state.webhooks[0].url : 'https://crossroadsv1.onrender.com/api/webhook/<token>';
   }
 
+  function webhookSample() {
+    return [
+      `curl -X POST "${webhookSampleUrl()}" \\`,
+      '  -H "Content-Type: application/json" \\',
+      `  -d '{"content":"hello from my script","username":"recon-bot"}'`,
+    ].join('\n');
+  }
+
   function refreshWebhookSample() {
     const pre = $('webhookSample');
-    if (!pre) return;
-    pre.textContent =
-      `curl -X POST "${webhookSampleUrl()}" \\\n` +
-      `  -H "Content-Type: application/json" \\\n` +
-      `  -d '{"title":"hello","body":"data from my script"}'`;
+    if (pre) pre.textContent = webhookSample();
   }
 
   function copyText(text) {
@@ -1832,48 +1875,90 @@
     return Promise.resolve(false);
   }
 
+  function iconButton(cls, title, svg, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = cls;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = svg;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  const ICON_COPY =
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
+  const ICON_REGEN =
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.6V5.4h-2.8"/></svg>';
+  const ICON_TRASH =
+    '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3.5h10M5 3.5V2h4v1.5M3.5 3.5l.8 8.5h5.4l.8-8.5"/></svg>';
+
   function renderWebhooks() {
     const list = $('webhookList');
     if (!list) return;
     list.textContent = '';
 
     if (!state.webhooks.length) {
-      const empty = document.createElement('p');
+      const empty = document.createElement('div');
       empty.className = 'webhook-empty';
-      empty.textContent = 'No webhooks yet. Create one to POST entries from your own code.';
+      empty.innerHTML =
+        '<span class="webhook-empty__dot"></span>No webhooks yet — create one and POST to it from any script.';
       list.appendChild(empty);
     }
 
     state.webhooks.forEach((hook) => {
-      const item = document.createElement('div');
+      const item = document.createElement('article');
       item.className = 'webhook-item';
 
-      const top = document.createElement('div');
-      top.className = 'webhook-item__top';
+      const head = document.createElement('div');
+      head.className = 'webhook-item__top';
+
+      const ident = document.createElement('div');
+      ident.className = 'webhook-item__ident';
+      const dot = document.createElement('span');
+      dot.className = 'webhook-item__live';
       const label = document.createElement('span');
       label.className = 'webhook-item__label';
       label.textContent = hook.label || 'webhook';
-      const date = document.createElement('span');
-      date.className = 'webhook-item__date';
-      date.textContent = hook.createdAt ? dateOf(hook.createdAt) : '';
-      top.append(label, date);
+      const badge = document.createElement('span');
+      badge.className = 'webhook-badge';
+      badge.textContent = 'live';
+      ident.append(dot, label, badge);
 
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'webhook-item__del';
-      del.title = 'Delete webhook';
-      del.setAttribute('aria-label', 'Delete webhook');
-      del.innerHTML =
-        '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3.5h10M5 3.5V2h4v1.5M3.5 3.5l.8 8.5h5.4l.8-8.5"/></svg>';
-      del.addEventListener('click', async () => {
-        const ok = await confirmDialog({
-          title: 'Delete this webhook?',
-          text: 'Any script posting to this URL will stop working immediately.',
-          okLabel: 'Delete webhook',
-        });
-        if (ok) send({ t: 'webhook-del', token: hook.token });
-      });
-      top.appendChild(del);
+      const actions = document.createElement('div');
+      actions.className = 'webhook-item__actions';
+
+      actions.appendChild(
+        iconButton('webhook-icon', 'Copy webhook URL', ICON_COPY, async () => {
+          const ok = await copyText(hook.url);
+          toast(ok ? 'Webhook URL copied.' : 'Select the URL and copy it manually.', ok ? undefined : 'error');
+        })
+      );
+
+      actions.appendChild(
+        iconButton('webhook-icon', 'Regenerate webhook URL', ICON_REGEN, async () => {
+          const ok = await confirmDialog({
+            title: 'Regenerate this webhook URL?',
+            text: 'The old URL stops working immediately. Update any script that posts to it.',
+            okLabel: 'Regenerate',
+            danger: false,
+          });
+          if (ok) send({ t: 'webhook-regen', token: hook.token });
+        })
+      );
+
+      actions.appendChild(
+        iconButton('webhook-icon webhook-icon--danger', 'Delete webhook', ICON_TRASH, async () => {
+          const ok = await confirmDialog({
+            title: 'Delete this webhook?',
+            text: 'Any script posting to this URL will stop working immediately.',
+            okLabel: 'Delete webhook',
+          });
+          if (ok) send({ t: 'webhook-del', token: hook.token });
+        })
+      );
+
+      head.append(ident, actions);
 
       const row = document.createElement('div');
       row.className = 'webhook-item__url';
@@ -1883,17 +1968,16 @@
       input.value = hook.url;
       input.setAttribute('aria-label', 'Webhook URL');
       input.addEventListener('focus', () => input.select());
-      const copy = document.createElement('button');
-      copy.type = 'button';
-      copy.className = 'btn btn--quiet btn--sm';
-      copy.textContent = 'Copy';
-      copy.addEventListener('click', async () => {
-        const ok = await copyText(hook.url);
-        toast(ok ? 'Webhook URL copied.' : 'Select the URL and copy it manually.', ok ? undefined : 'error');
-      });
-      row.append(input, copy);
+      input.addEventListener('click', () => input.select());
+      row.appendChild(input);
 
-      item.append(top, row);
+      const meta = document.createElement('div');
+      meta.className = 'webhook-item__meta';
+      const created = hook.createdAt ? `Created ${dateOf(hook.createdAt)}` : '';
+      const regen = hook.regeneratedAt ? ` · regenerated ${timeOf(hook.regeneratedAt)}` : '';
+      meta.textContent = `${created}${regen}`;
+
+      item.append(head, row, meta);
       list.appendChild(item);
     });
 
