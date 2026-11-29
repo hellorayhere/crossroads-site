@@ -97,6 +97,7 @@ function sanitizeState(target) {
   if (!target.webhooks || typeof target.webhooks !== 'object') target.webhooks = {};
 
   const before = target.messages.length;
+  const doxBefore = target.doxes.length;
   target.messages = target.messages.filter((m) => m && !PURGE_MESSAGE_IDS.has(m.id));
   target.doxes = target.doxes.filter((d) => d && !PURGE_DOX_IDS.has(d.id));
 
@@ -112,7 +113,10 @@ function sanitizeState(target) {
     const hook = target.webhooks[tokenKey];
     if (!hook || !owners.has(hook.uid)) delete target.webhooks[tokenKey];
   }
-  return { removed: before - target.messages.length };
+  return {
+    removed: before - target.messages.length,
+    doxRemoved: doxBefore - target.doxes.length,
+  };
 }
 
 /* Everything is mirrored to durable storage (a private GitHub repo) because
@@ -934,7 +938,7 @@ setInterval(() => {
    state during a deploy overlap. */
 setInterval(() => {
   const result = sanitizeState(state);
-  if (result && result.removed > 0) persist();
+  if (result && (result.removed > 0 || result.doxRemoved > 0)) persist();
 }, 20000);
 
 server.on('request', app);
@@ -977,8 +981,8 @@ async function boot() {
   await storage.ensureRepo();
   state = await storage.load();
   const result = sanitizeState(state);
-  if (result && result.removed > 0) {
-    console.log(`purged ${result.removed} test message(s) and their test profiles`);
+  if (result && (result.removed > 0 || result.doxRemoved > 0)) {
+    console.log(`purged ${result.removed} message(s) and ${result.doxRemoved} dox entr(ies)`);
     persist();
   }
   server.listen(PORT, () => {
