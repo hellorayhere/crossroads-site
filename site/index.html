@@ -4,20 +4,20 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#08090a" />
-<title>Crossroads</title>
-<meta name="description" content="Crossroads — a closed console for shared notes and conversation." />
+<title>Crossroads — what we do, no one will know</title>
+<meta name="description" content="Crossroads — what we do, no one will know." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0c0e'/%3E%3Cpath d='M9 9l14 14M23 9L9 23' stroke='%23b9c2bd' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0c0e'/%3E%3Ctext x='32' y='41' font-family='monospace' font-size='18' font-weight='600' fill='%23c3ccc6' text-anchor='middle'%3Eshhh%3C/text%3E%3C/svg%3E" />
 <script src="https://sites.super.myninja.ai/_assets/ninja-daytona-script.js"></script>
 </head>
 <body class="is-locked">
 
 <div class="grain" aria-hidden="true"></div>
 
-<!-- ══════════════════════════ AUTH ══════════════════════════ -->
+<!-- ══════════════════════════════════════════ AUTH ══════════════════════════════════════════ -->
 <section class="screen screen--auth" id="screenAuth">
   <div class="auth" id="authCard">
     <div class="auth__bar">
@@ -67,7 +67,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 3.0.0</span>
+      <span class="auth__foot-item">Build 4.0.0</span>
     </div>
   </div>
 
@@ -77,7 +77,7 @@
   </p>
 </section>
 
-<!-- ══════════════════════════ PROFILE SETUP ══════════════════════════ -->
+<!-- ══════════════════════════════════════════ IDENTITY ══════════════════════════════════════════ -->
 <section class="screen screen--setup" id="screenSetup" hidden>
   <div class="setup">
     <div class="setup__bar">
@@ -85,64 +85,121 @@
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
         <div>
           <div class="auth__name">CROSSROADS</div>
-          <div class="auth__sub">Identity setup</div>
+          <div class="auth__sub">Identity</div>
         </div>
       </div>
       <div class="auth__state"><span class="dot"></span>Code accepted</div>
     </div>
 
     <div class="setup__body">
-      <h1 class="setup__title">Create your identity</h1>
-      <p class="setup__lede">
-        Choose how you appear to everyone else in the console. You can change both of these
-        later from Settings.
-      </p>
+      <div class="switch" role="tablist" aria-label="Identity mode">
+        <button class="switch__btn is-active" type="button" role="tab" aria-selected="true" data-mode="register">Create identity</button>
+        <button class="switch__btn" type="button" role="tab" aria-selected="false" data-mode="login">Sign in</button>
+      </div>
 
-      <form id="setupForm" novalidate>
-        <div class="avatar-row">
-          <div class="avatar avatar--xl" id="setupAvatar" data-initials="?"></div>
-          <div class="avatar-row__actions">
-            <div class="avatar-row__buttons">
-              <button type="button" class="btn btn--ghost" id="pickAvatar">Upload image</button>
-              <button type="button" class="btn btn--quiet" id="clearAvatar">Remove</button>
+      <!-- ── register ── -->
+      <div id="paneRegister">
+        <h1 class="setup__title">Create your identity</h1>
+        <p class="setup__lede">
+          Your username is your handle and must be unique. Your display name is optional — leave it
+          blank and your username is shown instead.
+        </p>
+
+        <form id="setupForm" novalidate>
+          <div class="avatar-row">
+            <div class="avatar avatar--xl" id="setupAvatar" data-initials="?"></div>
+            <div class="avatar-row__actions">
+              <div class="avatar-row__buttons">
+                <button type="button" class="btn btn--ghost" id="pickAvatar">Upload image</button>
+                <button type="button" class="btn btn--quiet" id="clearAvatar">Remove</button>
+              </div>
+              <p class="hint">Square images work best. Resized to 512 px automatically.</p>
             </div>
-            <p class="hint">Square images work best. Resized to 512 px automatically.</p>
+            <input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
           </div>
-          <input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
-        </div>
 
-        <div class="label-row">
-          <label for="setupName">Username</label>
-          <span class="label-meta" id="setupCount">0 / 15</span>
-        </div>
-        <input
-          class="input"
-          id="setupName"
-          name="username"
-          type="text"
-          maxlength="15"
-          autocomplete="nickname"
-          spellcheck="false"
-          placeholder="e.g. voss"
-          aria-describedby="setupHint"
-        />
-        <p class="hint" id="setupHint">Between 2 and 15 characters. Visible to everyone in the console.</p>
+          <div class="label-row">
+            <label for="setupName">Username</label>
+            <span class="label-meta" id="setupCount">0 / 15</span>
+          </div>
+          <input
+            class="input"
+            id="setupName"
+            name="username"
+            type="text"
+            maxlength="15"
+            autocomplete="username"
+            spellcheck="false"
+            placeholder="e.g. voss"
+            aria-describedby="setupNameState"
+          />
+          <p class="hint hint--state" id="setupNameState">2–15 characters. Letters, numbers, dot, dash or underscore.</p>
 
-        <button class="btn btn--solid btn--wide" type="submit" id="setupSubmit">
-          <span>Enter console</span>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
-        </button>
-      </form>
+          <div class="label-row">
+            <label for="setupDisplay">Display name <span class="opt">optional</span></label>
+            <span class="label-meta" id="setupDisplayCount">0 / 24</span>
+          </div>
+          <input
+            class="input"
+            id="setupDisplay"
+            type="text"
+            maxlength="24"
+            autocomplete="nickname"
+            spellcheck="false"
+            placeholder="Shown instead of your username"
+          />
+
+          <div class="label-row"><label for="setupPass">Password</label></div>
+          <div class="pw">
+            <input class="input" id="setupPass" type="password" maxlength="72" autocomplete="new-password" placeholder="At least 6 characters" />
+            <button type="button" class="pw__toggle" data-for="setupPass" aria-label="Show password">show</button>
+          </div>
+
+          <div class="label-row"><label for="setupPass2">Confirm password</label></div>
+          <input class="input" id="setupPass2" type="password" maxlength="72" autocomplete="new-password" placeholder="Repeat password" />
+
+          <p class="form-msg" id="setupMsg" role="status" aria-live="polite"></p>
+
+          <button class="btn btn--solid btn--wide" type="submit" id="setupSubmit">
+            <span>Create identity</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
+          </button>
+        </form>
+      </div>
+
+      <!-- ── login ── -->
+      <div id="paneLogin" hidden>
+        <h1 class="setup__title">Sign in</h1>
+        <p class="setup__lede">Enter the username and password attached to your identity.</p>
+
+        <form id="loginForm" novalidate>
+          <div class="label-row"><label for="loginName">Username</label></div>
+          <input class="input" id="loginName" type="text" maxlength="15" autocomplete="username" spellcheck="false" placeholder="Your username" />
+
+          <div class="label-row"><label for="loginPass">Password</label></div>
+          <div class="pw">
+            <input class="input" id="loginPass" type="password" maxlength="72" autocomplete="current-password" placeholder="Your password" />
+            <button type="button" class="pw__toggle" data-for="loginPass" aria-label="Show password">show</button>
+          </div>
+
+          <p class="form-msg" id="loginMsg" role="status" aria-live="polite"></p>
+
+          <button class="btn btn--solid btn--wide" type="submit" id="loginSubmit">
+            <span>Sign in</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg>
+          </button>
+        </form>
+      </div>
     </div>
 
     <div class="auth__foot">
-      <span class="auth__foot-item"><span class="dot dot--soft"></span>Identity stored on this device</span>
+      <span class="auth__foot-item"><span class="dot dot--soft"></span>Credentials are hashed on the server</span>
       <span class="auth__foot-item">Step 2 of 2</span>
     </div>
   </div>
 </section>
 
-<!-- ══════════════════════════ APP ══════════════════════════ -->
+<!-- ══════════════════════════════════════════ APP ══════════════════════════════════════════ -->
 <div class="app" id="app" hidden>
 
   <header class="topbar">
@@ -168,9 +225,6 @@
     </nav>
 
     <div class="topbar__right">
-      <span class="live" id="liveState" data-state="connecting" title="Connection status">
-        <span class="live__dot"></span><span class="live__text" id="liveText">Connecting</span>
-      </span>
       <button class="me" id="meBtn" type="button" title="Open settings">
         <span class="avatar avatar--xs" id="meAvatar" data-initials="?"></span>
         <span class="me__name" id="meName">—</span>
@@ -336,7 +390,7 @@
         <div class="page__head">
           <div>
             <h2 class="page__title">Settings</h2>
-            <p class="page__sub">Your identity is shown beside every message and entry you post.</p>
+            <p class="page__sub">Changes apply instantly for everyone connected.</p>
           </div>
         </div>
 
@@ -362,8 +416,14 @@
               <label for="settingsName">Username</label>
               <span class="label-meta" id="settingsCount">0 / 15</span>
             </div>
-            <input class="input" id="settingsName" type="text" maxlength="15" spellcheck="false" autocomplete="nickname" />
-            <p class="hint">2–15 characters. Changes apply instantly for everyone.</p>
+            <input class="input" id="settingsName" type="text" maxlength="15" spellcheck="false" autocomplete="username" />
+            <p class="hint hint--state" id="settingsNameState">Your unique handle. Others can find you by it.</p>
+
+            <div class="label-row">
+              <label for="settingsDisplay">Display name <span class="opt">optional</span></label>
+              <span class="label-meta" id="settingsDisplayCount">0 / 24</span>
+            </div>
+            <input class="input" id="settingsDisplay" type="text" maxlength="24" spellcheck="false" autocomplete="nickname" placeholder="Leave blank to use your username" />
 
             <div class="card__actions">
               <button type="submit" class="btn btn--solid" id="profileSave">Save changes</button>
@@ -372,15 +432,82 @@
         </div>
 
         <div class="card">
+          <div class="card__head"><h3>Password</h3></div>
+          <form id="passwordForm" class="card__body">
+            <div class="label-row"><label for="pwCurrent">Current password</label></div>
+            <div class="pw">
+              <input class="input" id="pwCurrent" type="password" maxlength="72" autocomplete="current-password" />
+              <button type="button" class="pw__toggle" data-for="pwCurrent" aria-label="Show password">show</button>
+            </div>
+
+            <div class="label-row"><label for="pwNext">New password</label></div>
+            <div class="pw">
+              <input class="input" id="pwNext" type="password" maxlength="72" autocomplete="new-password" placeholder="At least 6 characters" />
+              <button type="button" class="pw__toggle" data-for="pwNext" aria-label="Show password">show</button>
+            </div>
+
+            <div class="label-row"><label for="pwConfirm">Confirm new password</label></div>
+            <input class="input" id="pwConfirm" type="password" maxlength="72" autocomplete="new-password" />
+
+            <p class="form-msg" id="pwMsg" role="status" aria-live="polite"></p>
+            <div class="card__actions">
+              <button type="submit" class="btn btn--solid" id="pwSave">Update password</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card__head"><h3>Preferences</h3></div>
+          <div class="card__body">
+            <label class="toggle">
+              <span class="toggle__text">
+                <span class="toggle__label">Notification sound</span>
+                <span class="toggle__hint">A short tone when a message arrives from someone else.</span>
+              </span>
+              <input type="checkbox" id="prefSound" />
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            </label>
+
+            <label class="toggle">
+              <span class="toggle__text">
+                <span class="toggle__label">Enter sends the message</span>
+                <span class="toggle__hint">Off means Enter inserts a new line and you send with the button.</span>
+              </span>
+              <input type="checkbox" id="prefEnter" />
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            </label>
+
+            <label class="toggle">
+              <span class="toggle__text">
+                <span class="toggle__label">Compact messages</span>
+                <span class="toggle__hint">Tighter spacing so more of the thread fits on screen.</span>
+              </span>
+              <input type="checkbox" id="prefCompact" />
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            </label>
+
+            <label class="toggle">
+              <span class="toggle__text">
+                <span class="toggle__label">Reduce motion</span>
+                <span class="toggle__hint">Disables transitions and entrance animations.</span>
+              </span>
+              <input type="checkbox" id="prefMotion" />
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card__head"><h3>Session</h3></div>
           <div class="card__body">
             <dl class="kv">
+              <div><dt>Username</dt><dd id="sessionUser">—</dd></div>
               <div><dt>Member ID</dt><dd id="sessionUid">—</dd></div>
-              <div><dt>Connected since</dt><dd id="sessionSince">—</dd></div>
+              <div><dt>Registered</dt><dd id="sessionSince">—</dd></div>
               <div><dt>Transport</dt><dd>WebSocket · TLS 1.3</dd></div>
             </dl>
             <div class="card__actions">
-              <button type="button" class="btn btn--quiet btn--danger" id="signOut">Leave session</button>
+              <button type="button" class="btn btn--quiet btn--danger" id="signOut">Sign out</button>
             </div>
           </div>
         </div>
@@ -388,6 +515,21 @@
     </section>
 
   </main>
+</div>
+
+<!-- ─────────── CONFIRM MODAL ─────────── -->
+<div class="modal" id="modal" hidden>
+  <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal__icon" id="modalIcon">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12"/></svg>
+    </div>
+    <h3 class="modal__title" id="modalTitle">Delete this message for everyone?</h3>
+    <p class="modal__text" id="modalText">It will be replaced with a notice for two minutes, then removed entirely.</p>
+    <div class="modal__actions">
+      <button type="button" class="btn btn--quiet" id="modalCancel">Cancel</button>
+      <button type="button" class="btn btn--solid btn--danger" id="modalOk">Delete</button>
+    </div>
+  </div>
 </div>
 
 <div class="lightbox" id="lightbox" hidden>

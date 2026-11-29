@@ -13,7 +13,9 @@ const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
 const LIMITS = {
-  name: 15,
+  username: 15,
+  display: 24,
+  password: 72,
   text: 2000,
   doxTitle: 80,
   doxBody: 6000,
@@ -23,9 +25,11 @@ const LIMITS = {
   doxes: 250,
 };
 
+const TOMBSTONE_MS = 2 * 60 * 1000;
+
 /* ---------------------------------------------------------------- state -- */
 
-let state = { messages: [], doxes: [], profiles: {} };
+let state = { messages: [], doxes: [], accounts: {}, sessions: {} };
 
 try {
   if (fs.existsSync(STATE_FILE)) {
@@ -33,7 +37,8 @@ try {
     if (raw && typeof raw === 'object') {
       state.messages = Array.isArray(raw.messages) ? raw.messages : [];
       state.doxes = Array.isArray(raw.doxes) ? raw.doxes : [];
-      state.profiles = raw.profiles && typeof raw.profiles === 'object' ? raw.profiles : {};
+      state.accounts = raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
+      state.sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {};
     }
   }
 } catch (err) {
@@ -57,12 +62,62 @@ function persist() {
 /* ------------------------------------------------------------- helpers -- */
 
 const uid = () => crypto.randomBytes(9).toString('hex');
+const token = () => crypto.randomBytes(24).toString('hex');
+
 const clean = (value, max) => {
   if (typeof value !== 'string') return '';
   return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 };
+
 const isDataImage = (value) =>
   typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(value);
+
+const USERNAME_RE = /^[a-zA-Z0-9._-]{2,15}$/;
+
+function usernameKey(name) {
+  return String(name || '').toLowerCase();
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function makePassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return { salt, hash: hashPassword(password, salt) };
+}
+
+function verifyPassword(password, account) {
+  if (!account || !account.salt || !account.hash) return false;
+  const candidate = Buffer.from(hashPassword(password, account.salt), 'hex');
+  const known = Buffer.from(account.hash, 'hex');
+  if (candidate.length !== known.length) return false;
+  return crypto.timingSafeEqual(candidate, known);
+}
+
+function publicProfile(account) {
+  return {
+    uid: account.uid,
+    username: account.username,
+    displayName: account.displayName || '',
+    name: account.displayName || account.username,
+    avatar: account.avatar || '',
+  };
+}
+
+function accountByUid(uidValue) {
+  for (const key of Object.keys(state.accounts)) {
+    if (state.accounts[key].uid === uidValue) return state.accounts[key];
+  }
+  return null;
+}
+
+function accountByToken(value) {
+  if (!value || typeof value !== 'string') return null;
+  const key = state.sessions[value];
+  if (!key) return null;
+  return state.accounts[key] || null;
+}
 
 /* ------------------------------------------------------------- sockets -- */
 
@@ -70,25 +125,27 @@ const server = http.createServer();
 const app = express();
 
 app.disable('x-powered-by');
-app.use(express.static(path.join(ROOT, 'site'), { extensions: ['html'], maxAge: '1h' }));
-app.get('/healthz', (_req, res) => res.json({ ok: true, clients: sockets.size }));
+app.use(express.json({ limit: '3mb' }));
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2 * 1024 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 3 * 1024 * 1024 });
 
-/** ws -> { uid, name, avatar, joinedAt, hits: [] } */
+/** ws -> { uid, account, joinedAt, hits: [] } */
 const sockets = new Map();
 
 function online() {
   const seen = new Map();
   for (const meta of sockets.values()) {
-    if (!meta.uid) continue;
-    const prev = seen.get(meta.uid);
+    if (!meta.account) continue;
+    const acc = meta.account;
+    const prev = seen.get(acc.uid);
     if (prev) prev.connections += 1;
     else
-      seen.set(meta.uid, {
-        uid: meta.uid,
-        name: meta.name,
-        avatar: meta.avatar,
+      seen.set(acc.uid, {
+        uid: acc.uid,
+        username: acc.username,
+        displayName: acc.displayName || '',
+        name: acc.displayName || acc.username,
+        avatar: acc.avatar || '',
         joinedAt: meta.joinedAt,
         connections: 1,
       });
@@ -133,19 +190,103 @@ function snapshot() {
 function rateLimited(meta) {
   const now = Date.now();
   meta.hits = meta.hits.filter((t) => now - t < 6000);
-  if (meta.hits.length >= 12) return true;
+  if (meta.hits.length >= 16) return true;
   meta.hits.push(now);
   return false;
 }
 
-function touchProfile(meta) {
-  if (!meta.uid) return;
-  state.profiles[meta.uid] = { name: meta.name, avatar: meta.avatar };
+/* --------------------------------------------------------------- routes -- */
+
+app.get('/healthz', (_req, res) => res.json({ ok: true, clients: sockets.size }));
+
+app.post('/api/username-check', (req, res) => {
+  const username = clean(req.body && req.body.username, LIMITS.username);
+  if (!USERNAME_RE.test(username)) {
+    return res.json({
+      available: false,
+      reason: '2–15 characters. Letters, numbers, dot, dash or underscore.',
+    });
+  }
+  const taken = Boolean(state.accounts[usernameKey(username)]);
+  res.json({ available: !taken, reason: taken ? 'That username is already taken.' : '' });
+});
+
+app.post('/api/register', (req, res) => {
+  const body = req.body || {};
+  const username = clean(body.username, LIMITS.username);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const displayName = clean(body.displayName, LIMITS.display);
+  const avatar = isDataImage(body.avatar) && body.avatar.length <= LIMITS.avatar ? body.avatar : '';
+
+  if (!USERNAME_RE.test(username)) {
+    return res.status(400).json({ error: 'Username must be 2–15 characters, letters, numbers, dot, dash or underscore.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password needs at least 6 characters.' });
+  }
+  if (password.length > LIMITS.password) {
+    return res.status(400).json({ error: 'Password is too long.' });
+  }
+  if (state.accounts[usernameKey(username)]) {
+    return res.status(409).json({ error: 'That username is already taken.' });
+  }
+
+  const { salt, hash } = makePassword(password);
+  const account = {
+    uid: uid(),
+    username,
+    displayName,
+    salt,
+    hash,
+    avatar,
+    createdAt: Date.now(),
+  };
+  state.accounts[usernameKey(username)] = account;
+
+  const sessionToken = token();
+  state.sessions[sessionToken] = usernameKey(username);
   persist();
-}
+
+  res.json({ token: sessionToken, profile: publicProfile(account) });
+});
+
+app.post('/api/login', (req, res) => {
+  const body = req.body || {};
+  const username = clean(body.username, LIMITS.username);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const account = state.accounts[usernameKey(username)];
+
+  if (!account || !verifyPassword(password, account)) {
+    return res.status(401).json({ error: 'Username or password is incorrect.' });
+  }
+
+  const sessionToken = token();
+  state.sessions[sessionToken] = usernameKey(username);
+  persist();
+  res.json({ token: sessionToken, profile: publicProfile(account) });
+});
+
+app.post('/api/logout', (req, res) => {
+  const value = req.body && req.body.token;
+  if (value && state.sessions[value]) {
+    delete state.sessions[value];
+    persist();
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/me', (req, res) => {
+  const account = accountByToken(req.query.token);
+  if (!account) return res.status(401).json({ error: 'Session expired.' });
+  res.json({ profile: publicProfile(account) });
+});
+
+app.use(express.static(path.join(ROOT, 'site'), { extensions: ['html'], maxAge: '1h' }));
+
+/* ---------------------------------------------------------------- socket -- */
 
 wss.on('connection', (ws) => {
-  const meta = { uid: null, name: '', avatar: '', joinedAt: Date.now(), hits: [] };
+  const meta = { uid: null, account: null, joinedAt: Date.now(), hits: [] };
   sockets.set(ws, meta);
 
   ws.on('message', (buffer) => {
@@ -159,38 +300,86 @@ wss.on('connection', (ws) => {
 
     /* ---- handshake ---- */
     if (msg.t === 'init') {
-      const supplied = clean(msg.uid, 40);
-      const known = /^[a-f0-9]{6,40}$/.test(supplied) ? supplied : uid();
-      meta.uid = known;
-      const saved = state.profiles[known] || {};
-      meta.name = clean(msg.name, LIMITS.name) || saved.name || 'anonymous';
-      meta.avatar = isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar ? msg.avatar : saved.avatar || '';
+      const account = accountByToken(msg.token);
+      if (!account) {
+        send(ws, { t: 'auth-required' });
+        return;
+      }
+      meta.account = account;
+      meta.uid = account.uid;
       meta.joinedAt = Date.now();
-      touchProfile(meta);
-      send(ws, { ...snapshot(), you: { uid: meta.uid, name: meta.name, avatar: meta.avatar } });
+      send(ws, { ...snapshot(), you: publicProfile(account) });
       broadcast({ t: 'presence', online: online() });
       return;
     }
 
-    if (!meta.uid) return;
-    if (rateLimited(meta)) {
-      send(ws, { t: 'error', message: 'Slow down — too many actions.' });
+    if (!meta.account) {
+      send(ws, { t: 'auth-required' });
       return;
     }
+
+    const account = meta.account;
 
     /* ---- profile ---- */
     if (msg.t === 'profile') {
-      const name = clean(msg.name, LIMITS.name);
-      if (name.length < 2) {
-        send(ws, { t: 'error', message: 'Username needs at least 2 characters.' });
+      const displayName = clean(msg.displayName, LIMITS.display);
+      let username = account.username;
+
+      if (typeof msg.username === 'string' && msg.username.trim()) {
+        const next = clean(msg.username, LIMITS.username);
+        if (!USERNAME_RE.test(next)) {
+          send(ws, { t: 'error', message: 'Username must be 2–15 characters.' });
+          return;
+        }
+        if (usernameKey(next) !== usernameKey(account.username)) {
+          const holder = state.accounts[usernameKey(next)];
+          if (holder && holder.uid !== account.uid) {
+            send(ws, { t: 'error', message: 'That username is already taken.' });
+            return;
+          }
+          delete state.accounts[usernameKey(account.username)];
+          username = next;
+        } else {
+          username = next;
+        }
+      }
+
+      account.username = username;
+      account.displayName = displayName;
+      if (isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar) account.avatar = msg.avatar;
+      else if (msg.avatar === '') account.avatar = '';
+
+      state.accounts[usernameKey(username)] = account;
+      persist();
+
+      const profile = publicProfile(account);
+      broadcast({ t: 'profile', ...profile });
+      broadcast({ t: 'presence', online: online() });
+      send(ws, { t: 'profile-ok', profile });
+      return;
+    }
+
+    if (msg.t === 'password') {
+      const current = typeof msg.current === 'string' ? msg.current : '';
+      const next = typeof msg.next === 'string' ? msg.next : '';
+      if (!verifyPassword(current, account)) {
+        send(ws, { t: 'password-fail', message: 'Current password is incorrect.' });
         return;
       }
-      meta.name = name;
-      if (isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar) meta.avatar = msg.avatar;
-      else if (msg.avatar === '') meta.avatar = '';
-      touchProfile(meta);
-      broadcast({ t: 'profile', uid: meta.uid, name: meta.name, avatar: meta.avatar });
-      broadcast({ t: 'presence', online: online() });
+      if (next.length < 6) {
+        send(ws, { t: 'password-fail', message: 'New password needs at least 6 characters.' });
+        return;
+      }
+      const { salt, hash } = makePassword(next);
+      account.salt = salt;
+      account.hash = hash;
+      persist();
+      send(ws, { t: 'password-ok' });
+      return;
+    }
+
+    if (rateLimited(meta)) {
+      send(ws, { t: 'error', message: 'Slow down — too many actions.' });
       return;
     }
 
@@ -201,14 +390,16 @@ wss.on('connection', (ws) => {
       if (!text && !media) return;
       const entry = {
         id: uid(),
-        uid: meta.uid,
-        name: meta.name,
-        avatar: meta.avatar,
+        uid: account.uid,
+        username: account.username,
+        name: account.displayName || account.username,
+        avatar: account.avatar || '',
         text,
         media,
         at: Date.now(),
         editedAt: 0,
         deleted: false,
+        deletedAt: 0,
       };
       state.messages.push(entry);
       if (state.messages.length > LIMITS.messages) state.messages = state.messages.slice(-LIMITS.messages);
@@ -219,7 +410,7 @@ wss.on('connection', (ws) => {
 
     if (msg.t === 'edit') {
       const entry = state.messages.find((m) => m.id === msg.id);
-      if (!entry || entry.uid !== meta.uid || entry.deleted) return;
+      if (!entry || entry.uid !== account.uid || entry.deleted) return;
       const text = clean(msg.text, LIMITS.text);
       if (!text && !entry.media) return;
       entry.text = text;
@@ -231,12 +422,13 @@ wss.on('connection', (ws) => {
 
     if (msg.t === 'del') {
       const entry = state.messages.find((m) => m.id === msg.id);
-      if (!entry || entry.uid !== meta.uid) return;
+      if (!entry || entry.uid !== account.uid || entry.deleted) return;
       entry.deleted = true;
+      entry.deletedAt = Date.now();
       entry.text = '';
       entry.media = '';
       persist();
-      broadcast({ t: 'msg-del', id: entry.id });
+      broadcast({ t: 'msg-del', id: entry.id, deletedAt: entry.deletedAt });
       return;
     }
 
@@ -250,9 +442,10 @@ wss.on('connection', (ws) => {
       }
       const entry = {
         id: uid(),
-        uid: meta.uid,
-        name: meta.name,
-        avatar: meta.avatar,
+        uid: account.uid,
+        username: account.username,
+        name: account.displayName || account.username,
+        avatar: account.avatar || '',
         title: title || 'Untitled entry',
         body,
         at: Date.now(),
@@ -267,7 +460,7 @@ wss.on('connection', (ws) => {
     if (msg.t === 'dox-del') {
       const idx = state.doxes.findIndex((d) => d.id === msg.id);
       if (idx === -1) return;
-      if (state.doxes[idx].uid !== meta.uid) return;
+      if (state.doxes[idx].uid !== account.uid) return;
       state.doxes.splice(idx, 1);
       persist();
       broadcast({ t: 'dox-del', id: msg.id });
@@ -281,8 +474,20 @@ wss.on('connection', (ws) => {
 
   ws.on('error', () => sockets.delete(ws));
 
-  send(ws, { t: 'ready', online: online() });
+  send(ws, { t: 'ready' });
 });
+
+/* ------------------------------------------------------- tombstone sweep -- */
+
+setInterval(() => {
+  const now = Date.now();
+  const expired = state.messages.filter((m) => m.deleted && m.deletedAt && now - m.deletedAt >= TOMBSTONE_MS);
+  if (!expired.length) return;
+  const ids = new Set(expired.map((m) => m.id));
+  state.messages = state.messages.filter((m) => !ids.has(m.id));
+  persist();
+  broadcast({ t: 'msg-remove', ids: [...ids] });
+}, 15000);
 
 setInterval(() => {
   for (const ws of sockets.keys()) {

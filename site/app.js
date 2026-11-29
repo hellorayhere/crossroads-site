@@ -1,58 +1,58 @@
-/* ═══════════════════════════════════════════════════════════════
+/* ══════════════════════════════════════════════════════════════════════════
    CROSSROADS — console client
-   ═══════════════════════════════════════════════════════════════ */
+   ══════════════════════════════════════════════════════════════════════════ */
 
 (() => {
   'use strict';
 
   const ACCESS_CODE = 'LS0FNMCK8B4GAJH2SZ6MG8XX';
   const LS_SESSION = 'crossroads.session';
-  const LS_PROFILE = 'crossroads.profile';
+  const LS_TOKEN = 'crossroads.token';
+  const LS_PREFS = 'crossroads.prefs';
+  const TOMBSTONE_MS = 2 * 60 * 1000;
 
   const $ = (id) => document.getElementById(id);
 
-  /* ───────────────────────────── state ───────────────────────────── */
+  /* ─────────────────────────────── state ─────────────────────────────── */
 
   const state = {
     uid: '',
+    username: '',
+    displayName: '',
     name: '',
     avatar: '',
+    createdAt: 0,
     messages: [],
     doxes: [],
     online: [],
     ready: false,
   };
 
+  const prefs = {
+    sound: false,
+    enter: true,
+    compact: false,
+    motion: false,
+  };
+
   let ws = null;
   let retry = 0;
   let reconnectTimer = null;
   let pendingMedia = '';
-  let pendingAvatar = '';
   let draftAvatar = '';
   let currentTab = 'chatroom';
+  let nameTimer = null;
+  let settingsNameTimer = null;
+  let settingsNameOk = true;
 
-  /* ─────────────────────────── utilities ─────────────────────────── */
-
-  const hex = (n) =>
-    Array.from(crypto.getRandomValues(new Uint8Array(n)))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-
-  function ensureUid() {
-    let uid = localStorage.getItem('crossroads.uid');
-    if (!uid || !/^[a-f0-9]{6,40}$/.test(uid)) {
-      uid = hex(6);
-      localStorage.setItem('crossroads.uid', uid);
-    }
-    return uid;
-  }
+  /* ───────────────────────────── utilities ───────────────────────────── */
 
   function initials(name) {
-    const clean = (name || '').trim();
-    if (!clean) return '?';
-    const parts = clean.split(/[\s._-]+/).filter(Boolean);
+    const value = (name || '').trim();
+    if (!value) return '?';
+    const parts = value.split(/[\s._-]+/).filter(Boolean);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return clean.slice(0, 2).toUpperCase();
+    return value.slice(0, 2).toUpperCase();
   }
 
   function paintAvatar(el, avatar, name) {
@@ -90,7 +90,56 @@
     }, 2600);
   }
 
-  /* ─────────────────────────── image prep ─────────────────────────── */
+  async function api(path, body) {
+    const res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {
+      /* ignore */
+    }
+    if (!res.ok) throw new Error(data.error || 'Request failed.');
+    return data;
+  }
+
+  /* ─────────────────────────── confirm modal ─────────────────────────── */
+
+  let modalResolve = null;
+
+  function confirmDialog({ title, text, okLabel = 'Confirm', danger = true }) {
+    $('modalTitle').textContent = title;
+    $('modalText').textContent = text;
+    $('modalOk').textContent = okLabel;
+    $('modalOk').className = 'btn btn--solid' + (danger ? ' btn--danger' : '');
+    $('modal').hidden = false;
+    requestAnimationFrame(() => $('modal').classList.add('is-open'));
+
+    return new Promise((resolve) => {
+      modalResolve = resolve;
+    });
+  }
+
+  function closeModal(result) {
+    $('modal').classList.remove('is-open');
+    setTimeout(() => ($('modal').hidden = true), 180);
+    if (modalResolve) {
+      const fn = modalResolve;
+      modalResolve = null;
+      fn(result);
+    }
+  }
+
+  $('modalCancel').addEventListener('click', () => closeModal(false));
+  $('modalOk').addEventListener('click', () => closeModal(true));
+  $('modal').addEventListener('click', (event) => {
+    if (event.target === $('modal')) closeModal(false);
+  });
+
+  /* ──────────────────────────── image prep ───────────────────────────── */
 
   function fileToImage(file) {
     return new Promise((resolve, reject) => {
@@ -143,35 +192,18 @@
     return out;
   }
 
-  /* ─────────────────────────── connection ─────────────────────────── */
-
-  function setLive(mode, label) {
-    const el = $('liveState');
-    if (!el) return;
-    el.dataset.state = mode;
-    $('liveText').textContent = label;
-  }
+  /* ─────────────────────────── connection ────────────────────────────── */
 
   function connect() {
     clearTimeout(reconnectTimer);
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-
-    setLive('connecting', retry ? 'Reconnecting' : 'Connecting');
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws`);
 
     ws.addEventListener('open', () => {
       retry = 0;
-      setLive('live', 'Live');
-      ws.send(
-        JSON.stringify({
-          t: 'init',
-          uid: state.uid,
-          name: state.name,
-          avatar: state.avatar,
-        })
-      );
+      ws.send(JSON.stringify({ t: 'init', token: localStorage.getItem(LS_TOKEN) || '' }));
     });
 
     ws.addEventListener('message', (event) => {
@@ -185,7 +217,6 @@
     });
 
     ws.addEventListener('close', () => {
-      setLive('down', 'Offline');
       retry += 1;
       const delay = Math.min(8000, 700 * 2 ** Math.min(retry, 4));
       reconnectTimer = setTimeout(connect, delay);
@@ -210,11 +241,15 @@
     return true;
   }
 
-  /* ─────────────────────────── protocol ─────────────────────────── */
+  /* ──────────────────────────── protocol ─────────────────────────────── */
 
   function handle(msg) {
     switch (msg.t) {
       case 'ready':
+        break;
+
+      case 'auth-required':
+        signOutLocal();
         break;
 
       case 'state': {
@@ -222,16 +257,10 @@
         state.messages = msg.messages || [];
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
-        if (msg.you) {
-          state.uid = msg.you.uid;
-          state.name = msg.you.name;
-          state.avatar = msg.you.avatar || '';
-          saveProfile();
-          paintAvatar($('meAvatar'), state.avatar, state.name);
-          $('meName').textContent = state.name;
-          $('sessionUid').textContent = state.uid.toUpperCase();
-          $('sessionSince').textContent = dateOf(Date.now()) + ' · ' + timeOf(Date.now());
-        }
+        if (msg.you) applyProfile(msg.you);
+        state.messages.forEach((m) => {
+          if (m.deleted && m.deletedAt) scheduleRemoval(m.id, m.deletedAt);
+        });
         renderAll();
         break;
       }
@@ -242,6 +271,7 @@
         renderChat({ scroll: true });
         renderMembers();
         updateCounts();
+        if (msg.message.uid !== state.uid) chime();
         break;
 
       case 'msg-edit': {
@@ -258,10 +288,20 @@
         const m = state.messages.find((x) => x.id === msg.id);
         if (m) {
           m.deleted = true;
+          m.deletedAt = msg.deletedAt || Date.now();
           m.text = '';
           m.media = '';
+          scheduleRemoval(m.id, m.deletedAt);
           renderChat();
         }
+        break;
+      }
+
+      case 'msg-remove': {
+        const ids = new Set(msg.ids || []);
+        state.messages = state.messages.filter((m) => !ids.has(m.id));
+        renderChat();
+        updateCounts();
         break;
       }
 
@@ -287,26 +327,49 @@
 
       case 'profile': {
         state.online = state.online.map((u) =>
-          u.uid === msg.uid ? { ...u, name: msg.name, avatar: msg.avatar } : u
+          u.uid === msg.uid
+            ? { ...u, name: msg.name, username: msg.username, displayName: msg.displayName, avatar: msg.avatar }
+            : u
         );
         state.messages.forEach((m) => {
           if (m.uid === msg.uid) {
             m.name = msg.name;
+            m.username = msg.username;
             m.avatar = msg.avatar;
           }
         });
         state.doxes.forEach((d) => {
           if (d.uid === msg.uid) {
             d.name = msg.name;
+            d.username = msg.username;
             d.avatar = msg.avatar;
           }
         });
+        if (msg.uid === state.uid) applyProfile(msg);
         renderChat();
         renderPeople();
         renderMembers();
         renderDoxes();
         break;
       }
+
+      case 'profile-ok':
+        applyProfile(msg.profile);
+        $('profileSaved').textContent = 'Saved';
+        toast('Profile updated for everyone.');
+        break;
+
+      case 'password-ok':
+        $('pwCurrent').value = '';
+        $('pwNext').value = '';
+        $('pwConfirm').value = '';
+        setFormMsg('pwMsg', 'Password updated.', 'ok');
+        toast('Password updated.');
+        break;
+
+      case 'password-fail':
+        setFormMsg('pwMsg', msg.message || 'Could not update password.', 'error');
+        break;
 
       case 'error':
         toast(msg.message || 'Something went wrong.', 'error');
@@ -317,25 +380,21 @@
     }
   }
 
-  function saveProfile() {
-    localStorage.setItem(LS_PROFILE, JSON.stringify({ name: state.name, avatar: state.avatar }));
+  function applyProfile(profile) {
+    if (!profile) return;
+    state.uid = profile.uid || state.uid;
+    state.username = profile.username || state.username;
+    state.displayName = profile.displayName || '';
+    state.name = profile.name || state.displayName || state.username;
+    state.avatar = profile.avatar || '';
+
+    paintAvatar($('meAvatar'), state.avatar, state.name);
+    $('meName').textContent = state.name;
+    if ($('sessionUser')) $('sessionUser').textContent = state.username;
+    if ($('sessionUid')) $('sessionUid').textContent = (state.uid || '').toUpperCase();
   }
 
-  function loadProfile() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(LS_PROFILE) || 'null');
-      if (raw && typeof raw.name === 'string') {
-        state.name = raw.name.slice(0, 15);
-        state.avatar = typeof raw.avatar === 'string' ? raw.avatar : '';
-        return true;
-      }
-    } catch (_) {
-      /* ignore */
-    }
-    return false;
-  }
-
-  /* ─────────────────────────── screens ─────────────────────────── */
+  /* ───────────────────────────── screens ─────────────────────────────── */
 
   function showScreen(which) {
     $('screenAuth').hidden = which !== 'auth';
@@ -346,13 +405,13 @@
 
   function enterConsole() {
     showScreen('app');
-    $('meName').textContent = state.name;
-    paintAvatar($('meAvatar'), state.avatar, state.name);
+    $('meName').textContent = state.name || state.username;
+    paintAvatar($('meAvatar'), state.avatar, state.name || state.username);
     connect();
     setTimeout(() => $('messageInput') && $('messageInput').focus(), 320);
   }
 
-  /* ─────────────────────────── auth ─────────────────────────── */
+  /* ────────────────────────────── auth ───────────────────────────────── */
 
   const field = $('field');
   const codeInput = $('code');
@@ -396,24 +455,71 @@
 
     setTimeout(() => {
       localStorage.setItem(LS_SESSION, 'granted');
-      state.uid = ensureUid();
-      if (loadProfile()) {
-        enterConsole();
-      } else {
-        showScreen('setup');
-        setTimeout(() => $('setupName').focus(), 200);
-      }
+      showScreen('setup');
+      setTimeout(() => $('setupName').focus(), 200);
     }, 520);
   });
 
-  /* ─────────────────────────── setup ─────────────────────────── */
+  /* ─────────────────────────── identity setup ────────────────────────── */
 
   const setupName = $('setupName');
-  const setupCount = $('setupCount');
+  const setupDisplay = $('setupDisplay');
+  const setupNameState = $('setupNameState');
+
+  document.querySelectorAll('.switch__btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.switch__btn').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      const register = btn.dataset.mode === 'register';
+      $('paneRegister').hidden = !register;
+      $('paneLogin').hidden = register;
+      setTimeout(() => (register ? setupName : $('loginName')).focus(), 60);
+    });
+  });
+
+  document.querySelectorAll('.pw__toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = $(btn.dataset.for);
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'hide' : 'show';
+    });
+  });
+
+  function setNameState(text, kind) {
+    setupNameState.textContent = text;
+    setupNameState.className = 'hint hint--state' + (kind ? ` is-${kind}` : '');
+  }
 
   setupName.addEventListener('input', () => {
-    setupCount.textContent = `${setupName.value.length} / 15`;
-    paintAvatar($('setupAvatar'), draftAvatar, setupName.value);
+    $('setupCount').textContent = `${setupName.value.length} / 15`;
+    paintAvatar($('setupAvatar'), draftAvatar, setupName.value || setupDisplay.value);
+
+    clearTimeout(nameTimer);
+    const value = setupName.value.trim();
+    if (value.length < 2) {
+      setNameState('2–15 characters. Letters, numbers, dot, dash or underscore.');
+      return;
+    }
+    setNameState('Checking availability…', 'pending');
+    nameTimer = setTimeout(async () => {
+      try {
+        const result = await api('/api/username-check', { username: value });
+        if (setupName.value.trim() !== value) return;
+        if (result.available) setNameState('Available.', 'ok');
+        else setNameState(result.reason || 'That username is taken.', 'error');
+      } catch (_) {
+        setNameState('Could not check that username.', 'error');
+      }
+    }, 380);
+  });
+
+  setupDisplay.addEventListener('input', () => {
+    $('setupDisplayCount').textContent = `${setupDisplay.value.length} / 24`;
+    paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value);
   });
 
   $('pickAvatar').addEventListener('click', () => $('avatarFile').click());
@@ -423,7 +529,7 @@
     if (!file) return;
     try {
       draftAvatar = await prepareImage(file, 512, true, 700 * 1024);
-      paintAvatar($('setupAvatar'), draftAvatar, setupName.value);
+      paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value);
       toast('Image ready.');
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
@@ -432,24 +538,83 @@
 
   $('clearAvatar').addEventListener('click', () => {
     draftAvatar = '';
-    paintAvatar($('setupAvatar'), '', setupName.value);
+    paintAvatar($('setupAvatar'), '', setupDisplay.value || setupName.value);
   });
 
-  $('setupForm').addEventListener('submit', (event) => {
+  function setFormMsg(id, text, kind) {
+    const el = $(id);
+    el.textContent = text;
+    el.className = 'form-msg' + (text ? ' is-visible' : '') + (kind ? ` is-${kind}` : '');
+  }
+
+  $('setupForm').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const name = setupName.value.trim();
-    if (name.length < 2) {
-      toast('Username needs at least 2 characters.', 'error');
+    const username = setupName.value.trim();
+    const displayName = setupDisplay.value.trim();
+    const pass = $('setupPass').value;
+    const pass2 = $('setupPass2').value;
+
+    if (username.length < 2) {
+      setFormMsg('setupMsg', 'Choose a username of at least 2 characters.', 'error');
       setupName.focus();
       return;
     }
-    state.name = name.slice(0, 15);
-    state.avatar = draftAvatar;
-    saveProfile();
-    enterConsole();
+    if (pass.length < 6) {
+      setFormMsg('setupMsg', 'Password needs at least 6 characters.', 'error');
+      $('setupPass').focus();
+      return;
+    }
+    if (pass !== pass2) {
+      setFormMsg('setupMsg', 'Passwords do not match.', 'error');
+      $('setupPass2').focus();
+      return;
+    }
+
+    $('setupSubmit').disabled = true;
+    setFormMsg('setupMsg', 'Creating identity…', 'pending');
+    try {
+      const result = await api('/api/register', {
+        username,
+        password: pass,
+        displayName,
+        avatar: draftAvatar,
+      });
+      localStorage.setItem(LS_TOKEN, result.token);
+      localStorage.setItem(LS_SESSION, 'granted');
+      applyProfile(result.profile);
+      state.createdAt = Date.now();
+      enterConsole();
+    } catch (err) {
+      setFormMsg('setupMsg', err.message, 'error');
+      $('setupSubmit').disabled = false;
+    }
   });
 
-  /* ─────────────────────────── tabs ─────────────────────────── */
+  $('loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const username = $('loginName').value.trim();
+    const pass = $('loginPass').value;
+
+    if (!username || !pass) {
+      setFormMsg('loginMsg', 'Enter your username and password.', 'error');
+      return;
+    }
+
+    $('loginSubmit').disabled = true;
+    setFormMsg('loginMsg', 'Signing in…', 'pending');
+    try {
+      const result = await api('/api/login', { username, password: pass });
+      localStorage.setItem(LS_TOKEN, result.token);
+      localStorage.setItem(LS_SESSION, 'granted');
+      applyProfile(result.profile);
+      enterConsole();
+    } catch (err) {
+      setFormMsg('loginMsg', err.message, 'error');
+      $('loginSubmit').disabled = false;
+    }
+  });
+
+  /* ─────────────────────────────── tabs ──────────────────────────────── */
 
   const tabs = [...document.querySelectorAll('.tab')];
 
@@ -474,7 +639,7 @@
   tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
   $('meBtn').addEventListener('click', () => activate('settings'));
 
-  /* ─────────────────────────── chat render ─────────────────────────── */
+  /* ──────────────────────────── chat render ──────────────────────────── */
 
   const messagesEl = $('messages');
 
@@ -484,11 +649,9 @@
 
   function renderChat(opts = {}) {
     const stick = opts.scroll || nearBottom();
-    const visible = state.messages;
-
     messagesEl.textContent = '';
 
-    if (!visible.length) {
+    if (!state.messages.length) {
       const empty = document.createElement('div');
       empty.className = 'messages__empty';
       empty.innerHTML = '<div><p>No messages yet.</p><span>Start the conversation</span></div>';
@@ -500,7 +663,7 @@
     let lastUid = null;
     let lastAt = 0;
 
-    visible.forEach((m) => {
+    state.messages.forEach((m) => {
       const grouped = m.uid === lastUid && m.at - lastAt < 5 * 60 * 1000;
       messagesEl.appendChild(buildMessage(m, grouped));
       lastUid = m.uid;
@@ -544,8 +707,15 @@
 
     const text = document.createElement('div');
     text.className = 'msg__text';
-    if (m.deleted) text.textContent = 'This message was deleted.';
-    else text.textContent = m.text;
+    if (m.deleted) {
+      text.textContent = 'This message was deleted.';
+      const note = document.createElement('span');
+      note.className = 'msg__fade';
+      note.textContent = 'Removing shortly';
+      text.appendChild(note);
+    } else {
+      text.textContent = m.text;
+    }
 
     body.append(head, text);
 
@@ -564,8 +734,13 @@
       actions.className = 'msg__actions';
       actions.append(
         actionButton('edit', 'Edit message', '<path d="M9.5 2.5l4 4L5 15H1v-4z"/>', () => startEdit(row, m)),
-        actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', () => {
-          if (confirm('Delete this message for everyone?')) send({ t: 'del', id: m.id });
+        actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', async () => {
+          const ok = await confirmDialog({
+            title: 'Delete this message for everyone?',
+            text: 'Everyone will see a deletion notice for two minutes, then the message disappears entirely.',
+            okLabel: 'Delete for everyone',
+          });
+          if (ok) send({ t: 'del', id: m.id });
         })
       );
       body.appendChild(actions);
@@ -584,6 +759,18 @@
     btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
     btn.addEventListener('click', onClick);
     return btn;
+  }
+
+  function scheduleRemoval(id, deletedAt) {
+    const wait = Math.max(0, deletedAt + TOMBSTONE_MS - Date.now());
+    setTimeout(() => {
+      const before = state.messages.length;
+      state.messages = state.messages.filter((m) => m.id !== id);
+      if (state.messages.length !== before) {
+        renderChat();
+        updateCounts();
+      }
+    }, wait + 120);
   }
 
   function startEdit(row, m) {
@@ -633,7 +820,7 @@
     area.setSelectionRange(area.value.length, area.value.length);
   }
 
-  /* ─────────────────────────── composer ─────────────────────────── */
+  /* ───────────────────────────── composer ────────────────────────────── */
 
   const input = $('messageInput');
   const preview = $('mediaPreview');
@@ -650,7 +837,7 @@
   });
 
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && prefs.enter) {
       event.preventDefault();
       submitMessage();
     }
@@ -692,7 +879,7 @@
     previewImg.removeAttribute('src');
   });
 
-  /* ─────────────────────────── people / members ─────────────────────────── */
+  /* ────────────────────────── people / members ───────────────────────── */
 
   function renderPeople() {
     const list = $('peopleList');
@@ -737,7 +924,7 @@
       name.textContent = u.name + (u.uid === state.uid ? ' (you)' : '');
       const meta = document.createElement('div');
       meta.className = 'member__meta';
-      meta.textContent = u.uid.slice(0, 8).toUpperCase();
+      meta.textContent = '@' + u.username;
       info.append(name, meta);
       const dot = document.createElement('span');
       dot.className = 'person__dot';
@@ -748,7 +935,7 @@
     $('membersPill').textContent = `${state.online.length} online`;
   }
 
-  /* ─────────────────────────── doxes ─────────────────────────── */
+  /* ─────────────────────────────── doxes ─────────────────────────────── */
 
   function renderDoxes() {
     const list = $('doxList');
@@ -807,8 +994,13 @@
         del.title = 'Delete entry';
         del.setAttribute('aria-label', 'Delete entry');
         del.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3.5h10M5 3.5V2h4v1.5M3.5 3.5l.8 8.5h5.4l.8-8.5"/></svg>';
-        del.addEventListener('click', () => {
-          if (confirm('Delete this entry for everyone?')) send({ t: 'dox-del', id: d.id });
+        del.addEventListener('click', async () => {
+          const ok = await confirmDialog({
+            title: 'Delete this entry for everyone?',
+            text: 'The entry will be removed from Doxes for every member immediately.',
+            okLabel: 'Delete entry',
+          });
+          if (ok) send({ t: 'dox-del', id: d.id });
         });
         head.appendChild(del);
       }
@@ -828,7 +1020,7 @@
 
   $('doxSearch').addEventListener('input', renderDoxes);
 
-  /* ─────────────────────────── log submit ─────────────────────────── */
+  /* ───────────────────────────── log submit ──────────────────────────── */
 
   const doxBody = $('doxBody');
   const doxTitle = $('doxTitle');
@@ -864,21 +1056,73 @@
     activate('doxes');
   });
 
-  /* ─────────────────────────── settings ─────────────────────────── */
+  /* ────────────────────────────── settings ───────────────────────────── */
 
   const settingsName = $('settingsName');
+  const settingsDisplay = $('settingsDisplay');
+  const settingsNameState = $('settingsNameState');
 
   function fillSettings() {
-    settingsName.value = state.name;
-    $('settingsCount').textContent = `${state.name.length} / 15`;
-    paintAvatar($('settingsAvatar'), state.avatar, state.name);
+    settingsName.value = state.username;
+    settingsDisplay.value = state.displayName;
+    $('settingsCount').textContent = `${state.username.length} / 15`;
+    $('settingsDisplayCount').textContent = `${state.displayName.length} / 24`;
+    paintAvatar($('settingsAvatar'), state.avatar, state.displayName || state.username);
     draftAvatar = state.avatar;
+    settingsNameOk = true;
+    settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
+    settingsNameState.className = 'hint hint--state';
+    $('sessionUser').textContent = state.username;
     $('sessionUid').textContent = state.uid ? state.uid.toUpperCase() : '—';
+    $('sessionSince').textContent = state.createdAt ? dateOf(state.createdAt) : '—';
+    $('profileSaved').textContent = 'Saved';
+    setFormMsg('pwMsg', '');
+  }
+
+  function checkSettingsName() {
+    clearTimeout(settingsNameTimer);
+    const value = settingsName.value.trim();
+    $('settingsCount').textContent = `${value.length} / 15`;
+
+    if (!value || value.toLowerCase() === state.username.toLowerCase()) {
+      settingsNameOk = true;
+      settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
+      settingsNameState.className = 'hint hint--state';
+      return;
+    }
+    if (value.length < 2) {
+      settingsNameOk = false;
+      settingsNameState.textContent = 'At least 2 characters.';
+      settingsNameState.className = 'hint hint--state is-error';
+      return;
+    }
+
+    settingsNameState.textContent = 'Checking availability…';
+    settingsNameState.className = 'hint hint--state is-pending';
+    settingsNameTimer = setTimeout(async () => {
+      try {
+        const result = await api('/api/username-check', { username: value });
+        if (settingsName.value.trim() !== value) return;
+        settingsNameOk = Boolean(result.available);
+        settingsNameState.textContent = result.available ? 'Available.' : result.reason || 'That username is taken.';
+        settingsNameState.className = 'hint hint--state ' + (result.available ? 'is-ok' : 'is-error');
+      } catch (_) {
+        settingsNameOk = false;
+        settingsNameState.textContent = 'Could not check that username.';
+        settingsNameState.className = 'hint hint--state is-error';
+      }
+    }, 380);
   }
 
   settingsName.addEventListener('input', () => {
-    $('settingsCount').textContent = `${settingsName.value.length} / 15`;
-    paintAvatar($('settingsAvatar'), draftAvatar, settingsName.value);
+    checkSettingsName();
+    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
+    $('profileSaved').textContent = 'Unsaved';
+  });
+
+  settingsDisplay.addEventListener('input', () => {
+    $('settingsDisplayCount').textContent = `${settingsDisplay.value.length} / 24`;
+    paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
     $('profileSaved').textContent = 'Unsaved';
   });
 
@@ -889,7 +1133,7 @@
     if (!file) return;
     try {
       draftAvatar = await prepareImage(file, 512, true, 700 * 1024);
-      paintAvatar($('settingsAvatar'), draftAvatar, settingsName.value);
+      paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
       $('profileSaved').textContent = 'Unsaved';
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
@@ -898,29 +1142,128 @@
 
   $('clearAvatar2').addEventListener('click', () => {
     draftAvatar = '';
-    paintAvatar($('settingsAvatar'), '', settingsName.value);
+    paintAvatar($('settingsAvatar'), '', settingsDisplay.value || settingsName.value);
     $('profileSaved').textContent = 'Unsaved';
   });
 
   $('profileForm').addEventListener('submit', (event) => {
     event.preventDefault();
-    const name = settingsName.value.trim();
-    if (name.length < 2) {
+    const username = settingsName.value.trim();
+    if (username.length < 2) {
       toast('Username needs at least 2 characters.', 'error');
       return;
     }
-    state.name = name.slice(0, 15);
-    state.avatar = draftAvatar;
-    saveProfile();
-    paintAvatar($('meAvatar'), state.avatar, state.name);
-    $('meName').textContent = state.name;
-    send({ t: 'profile', name: state.name, avatar: state.avatar });
-    $('profileSaved').textContent = 'Saved';
-    toast('Profile updated for everyone.');
+    if (!settingsNameOk) {
+      toast('That username is not available.', 'error');
+      return;
+    }
+    send({
+      t: 'profile',
+      username,
+      displayName: settingsDisplay.value.trim(),
+      avatar: draftAvatar,
+    });
+    $('profileSaved').textContent = 'Saving…';
   });
 
-  $('signOut').addEventListener('click', () => {
-    if (!confirm('Leave the session? Your profile stays saved on this device.')) return;
+  $('passwordForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const current = $('pwCurrent').value;
+    const next = $('pwNext').value;
+    const confirm = $('pwConfirm').value;
+
+    if (!current) {
+      setFormMsg('pwMsg', 'Enter your current password.', 'error');
+      return;
+    }
+    if (next.length < 6) {
+      setFormMsg('pwMsg', 'New password needs at least 6 characters.', 'error');
+      return;
+    }
+    if (next !== confirm) {
+      setFormMsg('pwMsg', 'New passwords do not match.', 'error');
+      return;
+    }
+    setFormMsg('pwMsg', 'Updating…', 'pending');
+    send({ t: 'password', current, next });
+  });
+
+  /* ───────────────────────────── preferences ─────────────────────────── */
+
+  function loadPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS_PREFS) || 'null');
+      if (raw && typeof raw === 'object') {
+        prefs.sound = Boolean(raw.sound);
+        prefs.enter = raw.enter !== false;
+        prefs.compact = Boolean(raw.compact);
+        prefs.motion = Boolean(raw.motion);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    $('prefSound').checked = prefs.sound;
+    $('prefEnter').checked = prefs.enter;
+    $('prefCompact').checked = prefs.compact;
+    $('prefMotion').checked = prefs.motion;
+    applyPrefs();
+  }
+
+  function savePrefs() {
+    localStorage.setItem(LS_PREFS, JSON.stringify(prefs));
+    applyPrefs();
+  }
+
+  function applyPrefs() {
+    document.body.classList.toggle('is-compact', prefs.compact);
+    document.body.classList.toggle('is-calm', prefs.motion);
+    $('composerHint').textContent = prefs.enter
+      ? 'Enter to send · Shift + Enter for a new line'
+      : 'Enter adds a new line · Use the Send button';
+  }
+
+  $('prefSound').addEventListener('change', () => {
+    prefs.sound = $('prefSound').checked;
+    savePrefs();
+    if (prefs.sound) chime(true);
+  });
+  $('prefEnter').addEventListener('change', () => {
+    prefs.enter = $('prefEnter').checked;
+    savePrefs();
+  });
+  $('prefCompact').addEventListener('change', () => {
+    prefs.compact = $('prefCompact').checked;
+    savePrefs();
+  });
+  $('prefMotion').addEventListener('change', () => {
+    prefs.motion = $('prefMotion').checked;
+    savePrefs();
+  });
+
+  let audioCtx = null;
+  function chime(force) {
+    if (!prefs.sound && !force) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.06, audioCtx.currentTime + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.16);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.18);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  /* ─────────────────────────────── sign out ──────────────────────────── */
+
+  function signOutLocal() {
+    localStorage.removeItem(LS_TOKEN);
     localStorage.removeItem(LS_SESSION);
     if (ws) {
       try {
@@ -928,11 +1271,29 @@
       } catch (_) {
         /* ignore */
       }
+      ws = null;
     }
-    location.reload();
+    showScreen('auth');
+    $('authBtn').disabled = false;
+    codeInput.value = '';
+    $('codeCount').textContent = '0 / 25';
+    setAuthMessage('');
+  }
+
+  $('signOut').addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Sign out of this session?',
+      text: 'Your identity and messages stay on the server. Sign back in with your username and password.',
+      okLabel: 'Sign out',
+      danger: false,
+    });
+    if (!ok) return;
+    const token = localStorage.getItem(LS_TOKEN);
+    if (token) api('/api/logout', { token }).catch(() => {});
+    signOutLocal();
   });
 
-  /* ─────────────────────────── lightbox ─────────────────────────── */
+  /* ────────────────────────────── lightbox ───────────────────────────── */
 
   function openLightbox(src) {
     $('lightboxImg').src = src;
@@ -948,11 +1309,14 @@
   $('lightbox').addEventListener('click', (event) => {
     if (event.target === $('lightbox')) closeLightbox();
   });
+
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('lightbox').hidden) closeLightbox();
+    if (event.key !== 'Escape') return;
+    if (!$('lightbox').hidden) closeLightbox();
+    if (!$('modal').hidden) closeModal(false);
   });
 
-  /* ─────────────────────────── counts ─────────────────────────── */
+  /* ──────────────────────────────── counts ───────────────────────────── */
 
   function updateCounts() {
     const live = state.messages.filter((m) => !m.deleted).length;
@@ -974,25 +1338,40 @@
     updateCounts();
   }
 
-  /* ─────────────────────────── boot ─────────────────────────── */
+  /* ───────────────────────────────── boot ────────────────────────────── */
 
   function boot() {
-    state.uid = ensureUid();
-    loadProfile();
+    loadPrefs();
 
-    if (localStorage.getItem(LS_SESSION) === 'granted') {
-      if (state.name) {
-        enterConsole();
-      } else {
-        showScreen('setup');
-      }
+    /* no native context menu anywhere in the console */
+    document.addEventListener('contextmenu', (event) => event.preventDefault());
+
+    const token = localStorage.getItem(LS_TOKEN);
+    const granted = localStorage.getItem(LS_SESSION) === 'granted';
+
+    if (token && granted) {
+      api('/api/me?token=' + encodeURIComponent(token))
+        .then((result) => {
+          applyProfile(result.profile);
+          enterConsole();
+        })
+        .catch(() => {
+          localStorage.removeItem(LS_TOKEN);
+          localStorage.removeItem(LS_SESSION);
+          showScreen('auth');
+          setTimeout(() => codeInput.focus(), 300);
+        });
     } else {
       showScreen('auth');
       setTimeout(() => codeInput.focus(), 400);
     }
 
     document.addEventListener('keydown', (event) => {
-      if (!localStorage.getItem(LS_SESSION) && event.key.length === 1 && document.activeElement !== codeInput) {
+      if (
+        $('screenAuth').hidden === false &&
+        event.key.length === 1 &&
+        document.activeElement !== codeInput
+      ) {
         codeInput.focus();
       }
     });
