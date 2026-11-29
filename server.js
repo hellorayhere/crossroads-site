@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.6.3';
+const BUILD = '7.7.0';
 
 const LIMITS = {
   username: 15,
@@ -38,12 +38,23 @@ const LIMITS = {
   webhookLabel: 40,
   webhookImage: 8 * 1024 * 1024,
   file: 250 * 1024 * 1024,
+  content: 300,
+  audit: 400,
+  badgeName: 24,
+  badgeIcon: 8,
 };
 
 const TOMBSTONE_MS = 2 * 60 * 1000;
 
 const THEMES = ['ember', 'black', 'midnight', 'forest', 'violet'];
 const DEFAULT_THEME = 'ember';
+
+/* --------------------------------------------------------------- admin --
+ * The owner (the @route account) is always an admin. Everyone else gets in
+ * with the access code below, or by being whitelisted by another admin.
+ */
+const ADMIN_CODE = 'W5UOXNH7H2CBV3X1SJJN0D6K';
+const OWNER_HANDLE = 'route';
 
 /* ------------------------------------------------------------- purge list --
  * The owner asked for a batch of throwaway test messages and the synthetic
@@ -99,13 +110,77 @@ const PURGE_DOX_IDS = new Set([
 
 /* ---------------------------------------------------------------- state -- */
 
-let state = { messages: [], dms: [], doxes: [], accounts: {}, sessions: {}, webhooks: {}, blocks: {} };
+let state = {
+  messages: [],
+  dms: [],
+  doxes: [],
+  accounts: {},
+  sessions: {},
+  webhooks: {},
+  blocks: {},
+  content: [],
+  badges: {},
+  admins: [],
+  banned: {},
+  muted: {},
+  audit: [],
+  settings: { lockChat: false, lockContent: false, registration: true, maintenance: false, slowmode: 0, maxText: 50, announcement: '' },
+};
 
 const ACCENT_RE = /^#[0-9a-f]{6}$/i;
 
 /** The member's chosen profile colour, or '' to inherit the theme accent. */
 function accentOf(account) {
   return account && ACCENT_RE.test(account.accent || '') ? account.accent : '';
+}
+
+/** The @route account is the permanent owner. */
+function isOwner(account) {
+  return Boolean(account) && usernameKey(account.username) === OWNER_HANDLE;
+}
+
+/** Owner, whitelisted admin, or holder of the access code. */
+function isAdmin(account) {
+  if (!account) return false;
+  if (isOwner(account)) return true;
+  return Array.isArray(state.admins) && state.admins.includes(account.uid);
+}
+
+/** Public badge record for a member, or null. */
+function badgeOf(uidValue) {
+  const badge = state.badges && state.badges[uidValue];
+  if (!badge || !badge.name) return null;
+  return {
+    name: badge.name,
+    icon: badge.icon || '',
+    image: storage.present(badge.image || ''),
+    at: badge.at || 0,
+  };
+}
+
+function isBanned(account) {
+  if (!account) return false;
+  if (isOwner(account)) return false;
+  return Boolean(state.banned && state.banned[account.uid]);
+}
+
+function isMuted(account) {
+  if (!account) return false;
+  if (isOwner(account)) return false;
+  return Boolean(state.muted && state.muted[account.uid]);
+}
+
+function auditLog(actor, action, detail) {
+  if (!Array.isArray(state.audit)) state.audit = [];
+  state.audit.push({
+    id: uid(),
+    at: Date.now(),
+    by: actor ? actor.username : 'system',
+    byUid: actor ? actor.uid : '',
+    action,
+    detail: String(detail || '').slice(0, 200),
+  });
+  if (state.audit.length > LIMITS.audit) state.audit = state.audit.slice(-LIMITS.audit);
 }
 
 /** Friend edges are stored per account as { [uid]: { status, at } } where
@@ -133,6 +208,24 @@ function sanitizeState(target) {
   if (!target.sessions || typeof target.sessions !== 'object') target.sessions = {};
   if (!target.webhooks || typeof target.webhooks !== 'object') target.webhooks = {};
   if (!target.blocks || typeof target.blocks !== 'object') target.blocks = {};
+  if (!Array.isArray(target.content)) target.content = [];
+  if (!target.badges || typeof target.badges !== 'object') target.badges = {};
+  if (!Array.isArray(target.admins)) target.admins = [];
+  if (!target.banned || typeof target.banned !== 'object') target.banned = {};
+  if (!target.muted || typeof target.muted !== 'object') target.muted = {};
+  if (!Array.isArray(target.audit)) target.audit = [];
+  if (!target.settings || typeof target.settings !== 'object') target.settings = {};
+  target.settings = {
+    lockChat: Boolean(target.settings.lockChat),
+    lockContent: Boolean(target.settings.lockContent),
+    registration: target.settings.registration !== false,
+    maintenance: Boolean(target.settings.maintenance),
+    slowmode: clampNum(target.settings.slowmode, 0, 300, 0),
+    maxText: clampNum(target.settings.maxText, 10, 500, 50),
+    announcement: typeof target.settings.announcement === 'string' ? target.settings.announcement.slice(0, 200) : '',
+  };
+  target.admins = target.admins.filter((v) => typeof v === 'string');
+  target.content = target.content.filter((c) => c && c.id && c.uid && c.media);
 
   target.dms = target.dms.filter((m) => m && m.id && m.from && m.to);
   for (const key of Object.keys(target.blocks)) {
@@ -172,6 +265,19 @@ function sanitizeState(target) {
     if (!target.accounts[target.sessions[tokenKey]]) delete target.sessions[tokenKey];
   }
   const owners = new Set(Object.values(target.accounts).map((a) => a.uid));
+  for (const key of Object.keys(target.badges)) if (!owners.has(key)) delete target.badges[key];
+  for (const key of Object.keys(target.banned)) if (!owners.has(key)) delete target.banned[key];
+  for (const key of Object.keys(target.muted)) if (!owners.has(key)) delete target.muted[key];
+  target.admins = target.admins.filter((v) => owners.has(v));
+  target.content = target.content.filter((c) => owners.has(c.uid));
+  /* The owner can never be banned, muted or demoted. */
+  for (const acc of Object.values(target.accounts)) {
+    if (!acc || !acc.uid) continue;
+    if (usernameKey(acc.username) === OWNER_HANDLE) {
+      delete target.banned[acc.uid];
+      delete target.muted[acc.uid];
+    }
+  }
   for (const tokenKey of Object.keys(target.webhooks)) {
     const hook = target.webhooks[tokenKey];
     if (!hook || !owners.has(hook.uid)) delete target.webhooks[tokenKey];
@@ -194,6 +300,8 @@ function persist() {
 function mergeStates(local, remote) {
   const merged = {
     messages: [], dms: [], doxes: [], accounts: {}, sessions: {}, webhooks: {}, blocks: {},
+    content: [], badges: {}, admins: [], banned: {}, muted: {}, audit: [],
+    settings: { lockChat: false, lockContent: false, registration: true, maintenance: false, slowmode: 0, maxText: 50, announcement: '' },
   };
   const byId = (a, b) => (a.at || 0) - (b.at || 0);
 
@@ -222,6 +330,23 @@ function mergeStates(local, remote) {
   for (const key of Object.keys(local.blocks || {})) {
     merged.blocks[key] = [...new Set([...(merged.blocks[key] || []), ...(local.blocks[key] || [])])];
   }
+
+  const content = new Map();
+  for (const entry of [...(remote.content || []), ...(local.content || [])]) {
+    if (entry && entry.id) content.set(entry.id, entry);
+  }
+  merged.content = [...content.values()].sort(byId).slice(-LIMITS.content);
+
+  merged.badges = { ...(remote.badges || {}), ...(local.badges || {}) };
+  merged.banned = { ...(remote.banned || {}), ...(local.banned || {}) };
+  merged.muted = { ...(remote.muted || {}), ...(local.muted || {}) };
+  merged.admins = [...new Set([...(remote.admins || []), ...(local.admins || [])])];
+  const audit = new Map();
+  for (const entry of [...(remote.audit || []), ...(local.audit || [])]) {
+    if (entry && entry.id) audit.set(entry.id, entry);
+  }
+  merged.audit = [...audit.values()].sort(byId).slice(-LIMITS.audit);
+  merged.settings = { ...(remote.settings || {}), ...(local.settings || {}) };
   sanitizeState(merged);
   return merged;
 }
@@ -252,6 +377,10 @@ const isDataMedia = (value) => isDataImage(value) || isDataVideo(value);
 /* Stored blobs are referenced as `blob:<id>` so large uploads can be sent by
  * reference instead of being re-encoded into the websocket frame. */
 const isBlobRef = (value) => typeof value === 'string' && /^blob:[a-f0-9]{16,64}$/i.test(value);
+/* Uploads come back from /api/upload as `/blob/<id>` so the browser can load
+ * them directly. Accept that shape too and normalise it to the stored ref. */
+const isBlobUrl = (value) => typeof value === 'string' && /^\/blob\/[a-f0-9]{16,64}$/i.test(value);
+const toBlobRef = (value) => (isBlobUrl(value) ? 'blob:' + value.slice(6) : value);
 const DM_PREFS = { requests: true, receipts: true, sounds: true, embeds: true, media: true };
 function dmPrefsOf(account) {
   return { ...DM_PREFS, ...((account && account.dmPrefs) || {}) };
@@ -308,6 +437,10 @@ function publicProfile(account) {
     bgX: account.bgX == null ? 50 : account.bgX,
     bgY: account.bgY == null ? 50 : account.bgY,
     createdAt: account.createdAt || 0,
+    badge: badgeOf(account.uid),
+    owner: isOwner(account),
+    admin: isAdmin(account),
+    banned: isBanned(account),
   };
 }
 
@@ -378,6 +511,9 @@ function online() {
         bannerY: acc.bannerY == null ? 50 : acc.bannerY,
         accent: accentOf(acc),
         createdAt: acc.createdAt || 0,
+        badge: badgeOf(acc.uid),
+        owner: isOwner(acc),
+        admin: isAdmin(acc),
         joinedAt: meta.joinedAt,
         connections: 1,
       });
@@ -462,7 +598,71 @@ function snapshot(account) {
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     webhooks: hooks,
+    content: state.content.slice(-LIMITS.content).map(presentContent),
+    settings: {
+      lockChat: Boolean(state.settings.lockChat),
+      lockContent: Boolean(state.settings.lockContent),
+      slowmode: state.settings.slowmode || 0,
+      maxText: state.settings.maxText || 50,
+      announcement: state.settings.announcement || '',
+    },
+    admin: isAdmin(account),
+    owner: isOwner(account),
+    badges: state.badges,
     limits: LIMITS,
+  };
+}
+
+function adminSnapshot(account) {
+  const onlineSet = new Set(online().map((u) => u.uid));
+  const users = Object.values(state.accounts)
+    .filter((a) => a && a.uid)
+    .map((a) => ({
+      uid: a.uid,
+      username: a.username,
+      displayName: a.displayName || '',
+      name: a.displayName || a.username,
+      avatar: storage.present(a.avatar || ''),
+      createdAt: a.createdAt || 0,
+      online: onlineSet.has(a.uid),
+      banned: Boolean(state.banned[a.uid]),
+      banReason: (state.banned[a.uid] || {}).reason || '',
+      muted: Boolean(state.muted[a.uid]),
+      admin: isAdmin(a),
+      owner: isOwner(a),
+      badge: badgeOf(a.uid),
+    }))
+    .sort((a, b) => (b.owner ? 1 : 0) - (a.owner ? 1 : 0) || (b.admin ? 1 : 0) - (a.admin ? 1 : 0) || a.username.localeCompare(b.username));
+
+  return {
+    t: 'admin-data',
+    you: { uid: account.uid, username: account.username, owner: isOwner(account) },
+    users,
+    messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
+    content: state.content.slice(-LIMITS.content).map(presentContent),
+    doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
+    badges: state.badges,
+    admins: state.admins.slice(),
+    banned: state.banned,
+    muted: state.muted,
+    audit: state.audit.slice(-LIMITS.audit).reverse(),
+    settings: state.settings,
+    limits: LIMITS,
+  };
+}
+
+function toastAllAdmins(message) {
+  for (const [socket, meta] of sockets.entries()) {
+    if (meta.account && isAdmin(meta.account)) send(socket, { t: 'admin-toast', message });
+  }
+}
+
+function presentContent(entry) {
+  return {
+    ...entry,
+    avatar: storage.present(entry.avatar || ''),
+    media: storage.present(entry.media || ''),
+    badge: badgeOf(entry.uid),
   };
 }
 
@@ -519,6 +719,9 @@ app.post('/api/register', async (req, res) => {
   let avatar = isDataImage(body.avatar) && body.avatar.length <= LIMITS.avatar ? body.avatar : '';
   if (avatar) avatar = await storage.ingest(avatar);
 
+  if (state.settings && state.settings.registration === false) {
+    return res.status(403).json({ error: 'Registration is closed right now.' });
+  }
   if (!USERNAME_RE.test(username)) {
     return res.status(400).json({ error: 'Username must be 2\u201315 characters, letters, numbers, dot, dash or underscore.' });
   }
@@ -973,6 +1176,11 @@ wss.on('connection', (ws) => {
 
     const account = meta.account;
 
+    if (isBanned(account)) {
+      send(ws, { t: 'banned', reason: (state.banned[account.uid] || {}).reason || '' });
+      return;
+    }
+
     /* ---- profile ---- */
     if (msg.t === 'profile') {
       const displayName = clean(msg.displayName, LIMITS.display);
@@ -1214,6 +1422,284 @@ wss.on('connection', (ws) => {
       return;
     }
 
+
+    /* ---------------------------------------------------------- admin -- */
+    if (msg.t === 'admin-auth') {
+      const code = typeof msg.code === 'string' ? msg.code.trim() : '';
+      if (!isAdmin(account) && code !== ADMIN_CODE) {
+        send(ws, { t: 'admin-denied', message: 'That access code is not valid.' });
+        return;
+      }
+      if (!isAdmin(account)) {
+        state.admins.push(account.uid);
+        auditLog(account, 'admin-join', 'unlocked the admin panel with the access code');
+        persist();
+      }
+      send(ws, adminSnapshot(account));
+      return;
+    }
+
+    if (msg.t === 'admin') {
+      if (!isAdmin(account)) {
+        send(ws, { t: 'admin-denied', message: 'You are not an admin.' });
+        return;
+      }
+      const action = typeof msg.action === 'string' ? msg.action : '';
+      const target = typeof msg.uid === 'string' ? accountByUid(msg.uid) : null;
+      const reason = clean(msg.reason, 120);
+      let changed = false;
+      let note = '';
+
+      switch (action) {
+        case 'del-msg': {
+          const entry = state.messages.find((m) => m.id === msg.id);
+          if (entry && !entry.deleted) {
+            entry.deleted = true;
+            entry.deletedAt = Date.now();
+            entry.text = '';
+            entry.media = '';
+            broadcast({ t: 'msg-del', id: entry.id, deletedAt: entry.deletedAt });
+            note = `deleted a message from @${entry.username || 'unknown'}`;
+            changed = true;
+          }
+          break;
+        }
+        case 'purge-user-msgs': {
+          if (!target) break;
+          let n = 0;
+          for (const entry of state.messages) {
+            if (entry.uid === target.uid && !entry.deleted) {
+              entry.deleted = true;
+              entry.deletedAt = Date.now();
+              entry.text = '';
+              entry.media = '';
+              broadcast({ t: 'msg-del', id: entry.id, deletedAt: entry.deletedAt });
+              n += 1;
+            }
+          }
+          note = `deleted ${n} message(s) from @${target.username}`;
+          changed = n > 0;
+          break;
+        }
+        case 'ban': {
+          if (!target || isOwner(target)) { send(ws, { t: 'error', message: 'The owner cannot be banned.' }); break; }
+          state.banned[target.uid] = { at: Date.now(), by: account.username, reason };
+          for (const [socket, meta2] of sockets.entries()) {
+            if (meta2.account && meta2.account.uid === target.uid) {
+              send(socket, { t: 'banned', reason });
+              try { socket.close(); } catch (_) {}
+            }
+          }
+          note = `banned @${target.username}${reason ? ' (' + reason + ')' : ''}`;
+          changed = true;
+          break;
+        }
+        case 'unban': {
+          if (!target) break;
+          delete state.banned[target.uid];
+          note = `unbanned @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'mute':
+        case 'unmute': {
+          if (!target || isOwner(target)) break;
+          if (action === 'mute') state.muted[target.uid] = { at: Date.now(), by: account.username };
+          else delete state.muted[target.uid];
+          note = `${action === 'mute' ? 'muted' : 'unmuted'} @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'whitelist': {
+          if (!target) break;
+          if (!state.admins.includes(target.uid)) state.admins.push(target.uid);
+          note = `whitelisted @${target.username} for the admin panel`;
+          changed = true;
+          break;
+        }
+        case 'unwhitelist': {
+          if (!target) break;
+          if (isOwner(target)) { send(ws, { t: 'error', message: 'The owner cannot be removed.' }); break; }
+          state.admins = state.admins.filter((v) => v !== target.uid);
+          note = `removed @${target.username} from the admin list`;
+          changed = true;
+          break;
+        }
+        case 'badge-set': {
+          if (!target) break;
+          const name = clean(msg.name, LIMITS.badgeName);
+          if (!name) { send(ws, { t: 'error', message: 'Give the badge a name.' }); break; }
+          const badge = {
+            name,
+            icon: clean(msg.icon, LIMITS.badgeIcon),
+            at: Date.now(),
+            by: account.username,
+          };
+          if (typeof msg.image === 'string' && msg.image.startsWith('data:') && isDataImage(msg.image) && msg.image.length <= LIMITS.webhookImage) {
+            badge.image = await storage.ingest(msg.image);
+          }
+          state.badges[target.uid] = badge;
+          broadcast({ t: 'badge', uid: target.uid, badge: badgeOf(target.uid) });
+          note = `gave @${target.username} the "${name}" badge`;
+          changed = true;
+          break;
+        }
+        case 'badge-clear': {
+          if (!target) break;
+          delete state.badges[target.uid];
+          broadcast({ t: 'badge', uid: target.uid, badge: null });
+          note = `removed the badge from @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'clear-bio': {
+          if (!target) break;
+          target.bio = '';
+          state.accounts[usernameKey(target.username)] = target;
+          broadcast({ t: 'profile', ...publicProfile(target) });
+          note = `cleared the bio of @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'reset-avatar': {
+          if (!target) break;
+          target.avatar = '';
+          state.accounts[usernameKey(target.username)] = target;
+          broadcast({ t: 'profile', ...publicProfile(target) });
+          note = `reset the avatar of @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'reset-banner': {
+          if (!target) break;
+          target.banner = '';
+          state.accounts[usernameKey(target.username)] = target;
+          broadcast({ t: 'profile', ...publicProfile(target) });
+          note = `reset the banner of @${target.username}`;
+          changed = true;
+          break;
+        }
+        case 'rename': {
+          if (!target) break;
+          const next = clean(msg.username, LIMITS.username);
+          if (!USERNAME_RE.test(next)) { send(ws, { t: 'error', message: 'Username must be 2-15 characters.' }); break; }
+          if (isOwner(target)) { send(ws, { t: 'error', message: 'The owner handle cannot be changed.' }); break; }
+          const holder = state.accounts[usernameKey(next)];
+          if (holder && holder.uid !== target.uid) { send(ws, { t: 'error', message: 'That username is taken.' }); break; }
+          const oldName = target.username;
+          delete state.accounts[usernameKey(oldName)];
+          target.username = next;
+          state.accounts[usernameKey(next)] = target;
+          broadcast({ t: 'profile', ...publicProfile(target) });
+          note = `renamed @${oldName} to @${next}`;
+          changed = true;
+          break;
+        }
+        case 'kick': {
+          if (!target) break;
+          for (const tokenKey of Object.keys(state.sessions)) {
+            if (state.sessions[tokenKey] === usernameKey(target.username)) delete state.sessions[tokenKey];
+          }
+          for (const [socket, meta2] of sockets.entries()) {
+            if (meta2.account && meta2.account.uid === target.uid) {
+              send(socket, { t: 'auth-required' });
+              try { socket.close(); } catch (_) {}
+            }
+          }
+          note = `signed @${target.username} out of every session`;
+          changed = true;
+          break;
+        }
+        case 'clear-dms': {
+          if (!target) break;
+          let n = 0;
+          for (const entry of state.dms) {
+            if ((entry.from === target.uid || entry.to === target.uid) && !entry.deleted) {
+              entry.deleted = true;
+              entry.deletedAt = Date.now();
+              entry.text = '';
+              entry.media = '';
+              sendToUid(entry.from, { t: 'dm-del', id: entry.id, deletedAt: entry.deletedAt });
+              sendToUid(entry.to, { t: 'dm-del', id: entry.id, deletedAt: entry.deletedAt });
+              n += 1;
+            }
+          }
+          note = `cleared ${n} direct message(s) for @${target.username}`;
+          changed = n > 0;
+          break;
+        }
+        case 'del-dox': {
+          const idx = state.doxes.findIndex((d) => d.id === msg.id);
+          if (idx !== -1) {
+            const [removed] = state.doxes.splice(idx, 1);
+            broadcast({ t: 'dox-del', id: removed.id });
+            note = `deleted a dox entry by @${removed.username || 'unknown'}`;
+            changed = true;
+          }
+          break;
+        }
+        case 'del-content': {
+          const idx = state.content.findIndex((c) => c.id === msg.id);
+          if (idx !== -1) {
+            const [removed] = state.content.splice(idx, 1);
+            broadcast({ t: 'content-del', id: removed.id });
+            note = `deleted a content post by @${removed.username || 'unknown'}`;
+            changed = true;
+          }
+          break;
+        }
+        case 'announce': {
+          const text = clean(msg.text, 200);
+          if (!text) break;
+          state.settings.announcement = text;
+          broadcast({ t: 'announcement', text, at: Date.now() });
+          note = `set the announcement to "${text}"`;
+          changed = true;
+          break;
+        }
+        case 'lock-chat':
+        case 'lock-content':
+        case 'registration':
+        case 'maintenance': {
+          const key = action === 'lock-chat' ? 'lockChat' : action === 'lock-content' ? 'lockContent' : action;
+          state.settings[key] = Boolean(msg.value);
+          broadcast({ t: 'settings', settings: state.settings });
+          note = `${key} set to ${state.settings[key]}`;
+          changed = true;
+          break;
+        }
+        case 'slowmode': {
+          state.settings.slowmode = clampNum(msg.value, 0, 300, 0);
+          broadcast({ t: 'settings', settings: state.settings });
+          note = `slowmode set to ${state.settings.slowmode}s`;
+          changed = true;
+          break;
+        }
+        case 'max-text': {
+          state.settings.maxText = clampNum(msg.value, 10, 500, 50);
+          broadcast({ t: 'settings', settings: state.settings });
+          note = `message limit set to ${state.settings.maxText}`;
+          changed = true;
+          break;
+        }
+        case 'export': {
+          send(ws, { t: 'admin-export', json: JSON.stringify(state) });
+          note = 'exported the state file';
+          changed = false;
+          break;
+        }
+        default:
+          send(ws, { t: 'error', message: 'Unknown admin action.' });
+          return;
+      }
+
+      if (note) auditLog(account, action, note);
+      if (changed) persist();
+      send(ws, adminSnapshot(account));
+      if (note) toastAllAdmins(note);
+      return;
+    }
+
     if (rateLimited(meta)) {
       send(ws, { t: 'error', message: 'Slow down \u2014 too many actions.' });
       return;
@@ -1221,12 +1707,29 @@ wss.on('connection', (ws) => {
 
     /* ---- chat ---- */
     if (msg.t === 'msg') {
-      const text = clean(msg.text, LIMITS.text);
+      if (state.settings.lockChat) {
+        send(ws, { t: 'error', message: 'The chatroom is locked by an admin.' });
+        return;
+      }
+      if (isMuted(account)) {
+        send(ws, { t: 'error', message: 'You are muted and cannot post right now.' });
+        return;
+      }
+      if (state.settings.slowmode > 0) {
+        const last = meta.lastMsgAt || 0;
+        const wait = state.settings.slowmode * 1000 - (Date.now() - last);
+        if (wait > 0) {
+          send(ws, { t: 'error', message: `Slowmode is on \u2014 wait ${Math.ceil(wait / 1000)}s.` });
+          return;
+        }
+      }
+      const text = clean(msg.text, state.settings.maxText || LIMITS.text);
       let media = '';
-      if (isDataMedia(msg.media) && msg.media.length <= LIMITS.media) {
-        media = await storage.ingest(msg.media);
-      } else if (isBlobRef(msg.media)) {
-        media = msg.media;
+      const incoming = toBlobRef(typeof msg.media === 'string' ? msg.media : '');
+      if (isDataMedia(incoming) && incoming.length <= LIMITS.media) {
+        media = await storage.ingest(incoming);
+      } else if (isBlobRef(incoming)) {
+        media = incoming;
       }
       const kindHint = msg.mediaKind === 'file' || msg.mediaKind === 'video' || msg.mediaKind === 'image' ? msg.mediaKind : '';
       const mediaKind = media ? kindHint || (isDataVideo(media) ? 'video' : 'image') : '';
@@ -1278,10 +1781,74 @@ wss.on('connection', (ws) => {
         deleted: false,
         deletedAt: 0,
       };
+      meta.lastMsgAt = Date.now();
       state.messages.push(entry);
       if (state.messages.length > LIMITS.messages) state.messages = state.messages.slice(-LIMITS.messages);
       persist();
       broadcast({ t: 'msg', message: presentMessage(entry) });
+      return;
+    }
+
+    /* ---- content posts (video / gif only, no text) ---- */
+    if (msg.t === 'content') {
+      if (state.settings.lockContent) {
+        send(ws, { t: 'error', message: 'The content feed is locked by an admin.' });
+        return;
+      }
+      if (isMuted(account)) {
+        send(ws, { t: 'error', message: 'You are muted and cannot post right now.' });
+        return;
+      }
+      const source = toBlobRef(typeof msg.media === 'string' ? msg.media : '');
+      let media = '';
+      if (isDataMedia(source) && source.length <= LIMITS.media) {
+        media = await storage.ingest(source);
+      } else if (isBlobRef(source)) {
+        media = source;
+      }
+      if (!media) {
+        send(ws, { t: 'error', message: 'Content posts need a video or GIF.' });
+        return;
+      }
+      const kind = msg.mediaKind === 'video' ? 'video' : 'image';
+      /* The GIF test has to run against the original payload: ingest() rewrites
+       * data URLs into `blob:` references, so the mime prefix is gone by now. */
+      const isGif =
+        kind === 'image' &&
+        (/^data:image\/gif/i.test(source) || /\.gif($|\?)/i.test(source) || /\.gif($|\?)/i.test(media));
+      if (kind !== 'video' && !isGif) {
+        send(ws, { t: 'error', message: 'Only videos and GIFs can be posted to Content.' });
+        return;
+      }
+      const entry = {
+        id: uid(),
+        uid: account.uid,
+        username: account.username,
+        name: account.displayName || account.username,
+        avatar: account.avatar || '',
+        avatarZoom: account.avatarZoom || 100,
+        avatarX: account.avatarX == null ? 50 : account.avatarX,
+        avatarY: account.avatarY == null ? 50 : account.avatarY,
+        media,
+        mediaKind: kind,
+        fileName: clean(msg.fileName, 120),
+        fileSize: clampNum(msg.fileSize, 0, LIMITS.file, 0),
+        at: Date.now(),
+      };
+      state.content.push(entry);
+      if (state.content.length > LIMITS.content) state.content = state.content.slice(-LIMITS.content);
+      persist();
+      broadcast({ t: 'content', entry: presentContent(entry) });
+      return;
+    }
+
+    if (msg.t === 'content-del') {
+      const idx = state.content.findIndex((c) => c.id === msg.id);
+      if (idx === -1) return;
+      if (state.content[idx].uid !== account.uid && !isAdmin(account)) return;
+      state.content.splice(idx, 1);
+      persist();
+      broadcast({ t: 'content-del', id: msg.id });
       return;
     }
 
@@ -1311,6 +1878,10 @@ wss.on('connection', (ws) => {
 
     /* ---- direct messages ---- */
     if (msg.t === 'dm') {
+      if (isMuted(account)) {
+        send(ws, { t: 'error', message: 'You are muted and cannot send messages right now.' });
+        return;
+      }
       const to = typeof msg.to === 'string' ? accountByUid(msg.to) : null;
       if (!to || to.uid === account.uid) {
         send(ws, { t: 'error', message: 'That member could not be found.' });
@@ -1331,10 +1902,11 @@ wss.on('connection', (ws) => {
       }
       const text = clean(msg.text, LIMITS.dm);
       let media = '';
-      if (isDataMedia(msg.media) && msg.media.length <= LIMITS.media) {
-        media = await storage.ingest(msg.media);
-      } else if (isBlobRef(msg.media)) {
-        media = msg.media;
+      const incoming = toBlobRef(typeof msg.media === 'string' ? msg.media : '');
+      if (isDataMedia(incoming) && incoming.length <= LIMITS.media) {
+        media = await storage.ingest(incoming);
+      } else if (isBlobRef(incoming)) {
+        media = incoming;
       }
       const kindHint = msg.mediaKind === 'file' || msg.mediaKind === 'video' || msg.mediaKind === 'image' ? msg.mediaKind : '';
       const mediaKind = media ? kindHint || (isDataVideo(media) ? 'video' : 'image') : '';

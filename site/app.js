@@ -44,6 +44,11 @@
     dmPrefs: { requests: true, receipts: true, sounds: true, embeds: true, media: true },
     doxes: [],
     online: [],
+    content: [],
+    badges: {},
+    settings: { lockChat: false, lockContent: false, slowmode: 0, maxText: 50, announcement: '' },
+    admin: false,
+    owner: false,
     hidden: false,
     ready: false,
   };
@@ -89,7 +94,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.6.3';
+  const BUILD_VERSION = '7.7.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -451,6 +456,11 @@
         if (msg.friends && typeof msg.friends === 'object') state.friends = msg.friends;
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
+        state.content = Array.isArray(msg.content) ? msg.content : [];
+        state.badges = msg.badges && typeof msg.badges === 'object' ? msg.badges : {};
+        if (msg.settings && typeof msg.settings === 'object') state.settings = { ...state.settings, ...msg.settings };
+        if (typeof msg.admin === 'boolean') state.admin = msg.admin;
+        if (typeof msg.owner === 'boolean') state.owner = msg.owner;
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
         if (typeof msg.hidden === 'boolean' && pendingPrefs.presence === null) {
           state.hidden = msg.hidden;
@@ -464,6 +474,8 @@
         renderAll();
         renderWebhooks();
         renderDms();
+        renderContent();
+        applyComposerLimits();
         hideBoot();
         break;
       }
@@ -697,6 +709,87 @@
       case 'password-fail':
         setFormMsg('pwMsg', msg.message || 'Could not update password.', 'error');
         break;
+
+      case 'content': {
+        if (!msg.entry) break;
+        state.content.push(msg.entry);
+        if (state.content.length > 300) state.content.shift();
+        renderContent();
+        updateCounts();
+        if (msg.entry.uid !== state.uid) toast(`${msg.entry.name} posted to Content.`);
+        break;
+      }
+
+      case 'content-del': {
+        state.content = state.content.filter((c) => c.id !== msg.id);
+        renderContent();
+        updateCounts();
+        break;
+      }
+
+      case 'badge': {
+        if (msg.badge) state.badges[msg.uid] = msg.badge;
+        else delete state.badges[msg.uid];
+        state.online = state.online.map((u) => (u.uid === msg.uid ? { ...u, badge: msg.badge } : u));
+        renderChat();
+        renderPeople();
+        renderMembers();
+        renderContent();
+        if (!$('profileCard').hidden && profileCardUid === msg.uid) renderProfileCard({ ...profileCardPerson, badge: msg.badge });
+        break;
+      }
+
+      case 'settings': {
+        if (msg.settings) state.settings = { ...state.settings, ...msg.settings };
+        applyComposerLimits();
+        renderContent();
+        break;
+      }
+
+      case 'announcement': {
+        showAnnouncement(msg.text);
+        break;
+      }
+
+      case 'banned': {
+        hideBoot();
+        showScreen('auth');
+        setAuthMessage(msg.reason ? `You have been banned: ${msg.reason}` : 'You have been banned from this console.', 'error');
+        try { localStorage.removeItem(LS_TOKEN); localStorage.removeItem(LS_SESSION); } catch (_) {}
+        break;
+      }
+
+      case 'admin-data': {
+        adminState.data = msg;
+        renderAdmin();
+        break;
+      }
+
+      case 'admin-denied': {
+        if ($('adminGateMsg')) {
+          $('adminGateMsg').textContent = msg.message || 'Access denied.';
+          $('adminGateMsg').className = 'admin__gate-msg is-error';
+        }
+        break;
+      }
+
+      case 'admin-toast': {
+        toast(msg.message || 'Admin action applied.');
+        break;
+      }
+
+      case 'admin-export': {
+        const blob = new Blob([msg.json || '{}'], { type: 'application/json' });
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = 'crossroads-state-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 5000);
+        break;
+      }
 
       case 'error':
         toast(msg.message || 'Something went wrong.', 'error');
@@ -992,6 +1085,7 @@
     dms: { title: 'Crossroads - Direct Messages', letter: 'D' },
     submit: { title: 'Crossroads - Log Submit', letter: 'L' },
     doxes: { title: 'Crossroads - Doxes', letter: 'D' },
+    content: { title: 'Crossroads - Content', letter: 'C' },
     members: { title: 'Crossroads - Members', letter: 'M' },
     settings: { title: 'Crossroads - Settings', letter: 'S' },
   };
@@ -1038,6 +1132,7 @@
       }
     });
     if (name === 'chatroom') renderChat({ scroll: true });
+    if (name === 'content') renderContent();
     if (name === 'dms') renderDms();
     if (name === 'doxes') renderDoxes();
     if (name === 'members') renderMembers();
@@ -1352,9 +1447,15 @@
       quote.appendChild(jump);
 
       quote.addEventListener('click', () => jumpToMessage(m.reply.id));
-      body.append(head, quote, text);
+      body.append(head);
+      const badge = buildBadge(m.uid);
+      if (badge) body.appendChild(badge);
+      body.append(quote, text);
     } else {
-      body.append(head, text);
+      body.append(head);
+      const badge = buildBadge(m.uid);
+      if (badge) body.appendChild(badge);
+      body.append(text);
     }
 
     if (m.media && !m.deleted) {
@@ -1799,6 +1900,16 @@
       }
     });
   });
+
+  if ($('mediaClear')) {
+    $('mediaClear').addEventListener('click', () => {
+      pendingMedia = '';
+      pendingMediaKind = '';
+      pendingFileName = '';
+      pendingFileSize = 0;
+      showChatAttachmentPreview();
+    });
+  }
 
   if ($('filePreviewClear')) {
     $('filePreviewClear').addEventListener('click', () => {
@@ -2445,14 +2556,30 @@
     const img = $('mediaPreviewImg');
     const card = $('filePreview');
     if (!preview || !img || !card) return;
+    let video = $('mediaPreviewVideo');
+    if (!video) {
+      video = document.createElement('video');
+      video.id = 'mediaPreviewVideo';
+      video.className = 'composer__preview-video';
+      video.muted = true;
+      video.playsInline = true;
+      video.loop = true;
+      video.autoplay = true;
+      preview.insertBefore(video, preview.firstChild);
+    }
     if (!pendingMedia) {
       preview.hidden = true;
       card.hidden = true;
+      img.hidden = false;
       img.removeAttribute('src');
+      video.hidden = true;
+      video.removeAttribute('src');
       preview.classList.remove('is-video');
       return;
     }
     if (pendingMediaKind === 'image') {
+      video.hidden = true;
+      video.removeAttribute('src');
       img.hidden = false;
       img.src = pendingMedia;
       preview.hidden = false;
@@ -2460,13 +2587,25 @@
       preview.classList.remove('is-video');
       return;
     }
+    if (pendingMediaKind === 'video') {
+      img.hidden = true;
+      img.removeAttribute('src');
+      video.hidden = false;
+      video.src = pendingMedia;
+      preview.hidden = false;
+      card.hidden = true;
+      preview.classList.add('is-video');
+      return;
+    }
     preview.hidden = true;
+    video.hidden = true;
+    video.removeAttribute('src');
     card.hidden = false;
-    $('filePreviewName').textContent = pendingFileName || (pendingMediaKind === 'video' ? 'Video' : 'File');
+    $('filePreviewName').textContent = pendingFileName || 'File';
     $('filePreviewMeta').textContent =
-      (pendingMediaKind === 'video' ? 'Video' : 'File') +
-      (pendingFileSize ? ' · ' + formatBytes(pendingFileSize) : '') +
-      ' · ready to send';
+      'File' +
+      (pendingFileSize ? ' \u00b7 ' + formatBytes(pendingFileSize) : '') +
+      ' \u00b7 ready to send';
   }
 
   function showDmAttachmentPreview() {
@@ -2667,6 +2806,18 @@
     const count = $('dmPickerCount');
     if (count) count.textContent = people.length + (people.length === 1 ? ' member' : ' members');
     $('dmPickerEmpty').hidden = people.length > 0 || dmPickerLoading;
+
+    /* The empty state should explain the actual reason, not always blame a search. */
+    const emptyEl = $('dmPickerEmpty');
+    if (emptyEl && !people.length && !dmPickerLoading) {
+      emptyEl.textContent = dmPickerQuery.trim()
+        ? 'No members match that search. Try an @handle instead of a display name.'
+        : dmPickerFilter === 'friends'
+          ? 'No friends yet. Open a member\u2019s profile card and choose Add friend.'
+          : dmPickerFilter === 'online'
+            ? 'Nobody else is online right now.'
+            : 'No one else is here yet. As soon as another account registers it will appear here.';
+    }
 
     if (dmPickerLoading && !people.length) {
       const loading = document.createElement('li');
@@ -3523,9 +3674,9 @@
       try {
         ok = await confirmDialog({
           title: 'Reset all settings?',
-          text: 'Every preference goes back to its default: notification sound off, Enter sends, compact messages off, reduce motion off, online status visible, and all direct-message options on.',
-          detail: 'Your profile, banner picture and theme will not be changed.',
-          okLabel: 'Reset settings',
+          text: 'Everything goes back to its default: theme, profile colour, notification sound, Enter-to-send, compact messages, reduce motion, online status and every direct-message option.',
+          detail: 'Your profile picture, banner picture and any GIF you uploaded are kept exactly as they are.',
+          okLabel: 'Reset everything',
         });
       } catch (_) {
         ok = window.confirm('Reset all settings to their defaults?');
@@ -3545,6 +3696,21 @@
       syncPrefSwitches();
       applyPrefs();
 
+      /* Theme + profile colour back to factory. Avatar, banner and background
+         (including animated GIFs) are deliberately left untouched. */
+      state.theme = 'ember';
+      state.accent = '';
+      applyTheme('ember', false);
+      applyAccent('');
+      syncColorUI();
+      syncAppearanceUI();
+      sendPrefs({ t: 'theme', theme: 'ember', accent: '' });
+      try {
+        localStorage.removeItem('crossroads.dmOpen');
+        localStorage.removeItem('crossroads.dmUnread');
+      } catch (_) {}
+      dmUnread = {};
+
       /* 2. Account preferences — always pushed, and queued if the socket is
             down so the server cannot push the old values back later. */
       sendPrefs({ t: 'presence-pref', hidden: false });
@@ -3561,7 +3727,7 @@
         if (typeof syncDmSettings === 'function') syncDmSettings();
       }, 400);
 
-      toast('All settings reset to defaults.');
+      toast('All settings reset. Profile and banner pictures kept.');
     });
   }
 
@@ -3893,6 +4059,14 @@
     $('pcDisplay').hidden = !display;
     $('pcHandle').classList.toggle('is-solo', !display);
 
+    const badgeSlot = $('pcBadge');
+    if (badgeSlot) {
+      badgeSlot.textContent = '';
+      const badgeEl = buildBadge(merged.uid);
+      badgeSlot.hidden = !badgeEl;
+      if (badgeEl) badgeSlot.appendChild(badgeEl);
+    }
+
     paintAvatar($('pcAvatar'), merged.avatar || '', display || username || '?', {
       zoom: merged.avatarZoom,
       x: merged.avatarX,
@@ -4046,7 +4220,6 @@
     profileCardUid = '';
   }
 
-  $('profileCardClose').addEventListener('click', closeProfileCard);
   $('profileCardScrim').addEventListener('click', closeProfileCard);
 
   if ($('pcMessage')) {
@@ -4190,6 +4363,7 @@
     $('countChat').textContent = String(live);
     $('countDox').textContent = String(state.doxes.length);
     $('countMembers').textContent = String(state.online.length);
+    if ($('countContent')) $('countContent').textContent = String((state.content || []).length);
     const unreadTotal = Object.values(dmUnread).reduce((sum, n) => sum + (Number(n) || 0), 0);
     if ($('countDms')) $('countDms').textContent = String(unreadTotal || dmOpen.length);
     if ($('dmSideCount')) $('dmSideCount').textContent = String(dmOpen.length);
@@ -5104,6 +5278,653 @@
       clearInterval(updateCountdown);
       $('updateBar').hidden = true;
       updateDismissedAt = Date.now();
+    });
+  }
+
+
+  /* ══════════════════════════════════════════════════════════════════════════
+     v7.7 — badges, content feed, composer limits, admin panel
+     ══════════════════════════════════════════════════════════════════════════ */
+
+  function badgeFor(uidValue) {
+    if (!uidValue) return null;
+    if (state.badges && state.badges[uidValue]) return state.badges[uidValue];
+    const live = (state.online || []).find((u) => u.uid === uidValue);
+    return live && live.badge ? live.badge : null;
+  }
+
+  function buildBadge(uidValue) {
+    const badge = badgeFor(uidValue);
+    if (!badge || !badge.name) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'badge';
+    if (badge.image) {
+      const img = document.createElement('img');
+      img.className = 'badge__img';
+      img.src = badge.image;
+      img.alt = '';
+      img.decoding = 'async';
+      wrap.appendChild(img);
+    } else if (badge.icon) {
+      const icon = document.createElement('span');
+      icon.className = 'badge__icon';
+      icon.textContent = badge.icon;
+      wrap.appendChild(icon);
+    }
+    const name = document.createElement('span');
+    name.className = 'badge__name';
+    name.textContent = badge.name;
+    wrap.appendChild(name);
+    return wrap;
+  }
+
+  /* ── content feed ─────────────────────────────────────────────────────── */
+
+  let pendingContentMedia = '';
+  let pendingContentKind = '';
+  let pendingContentName = '';
+  let pendingContentSize = 0;
+
+  function renderContent() {
+    const grid = $('contentGrid');
+    if (!grid) return;
+    grid.textContent = '';
+    const items = state.content || [];
+    if ($('contentEmpty')) $('contentEmpty').hidden = items.length > 0;
+    if ($('contentPill')) $('contentPill').textContent = items.length + (items.length === 1 ? ' post' : ' posts');
+    items
+      .slice()
+      .reverse()
+      .forEach((entry) => grid.appendChild(buildContentCard(entry)));
+  }
+
+  function buildContentCard(entry) {
+    const card = document.createElement('article');
+    card.className = 'contentcard';
+    card.dataset.id = entry.id;
+
+    const media = document.createElement('div');
+    media.className = 'contentcard__media';
+    if (entry.mediaKind === 'video') {
+      const video = document.createElement('video');
+      video.src = entry.media;
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      media.appendChild(video);
+    } else {
+      const img = document.createElement('img');
+      img.src = entry.media;
+      img.alt = 'Content from ' + (entry.name || 'member');
+      img.loading = 'lazy';
+      img.addEventListener('click', () => openLightbox(entry.media));
+      media.appendChild(img);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'contentcard__foot';
+    const av = document.createElement('span');
+    av.className = 'avatar avatar--xs';
+    paintAvatar(av, entry.avatar, entry.name || entry.username, {
+      zoom: entry.avatarZoom,
+      x: entry.avatarX,
+      y: entry.avatarY,
+    });
+    const who = document.createElement('div');
+    who.className = 'contentcard__who';
+    const nm = document.createElement('span');
+    nm.className = 'contentcard__name';
+    nm.textContent = entry.name || entry.username;
+    const meta = document.createElement('span');
+    meta.className = 'contentcard__meta';
+    meta.textContent = '@' + (entry.username || 'unknown') + ' · ' + dateOf(entry.at) + ' ' + timeOf(entry.at);
+    who.append(nm, meta);
+    foot.append(av, who);
+
+    if (entry.uid === state.uid || state.admin) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'contentcard__del';
+      del.title = 'Delete post';
+      del.textContent = 'Delete';
+      del.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete this post?',
+          text: 'It disappears from the Content feed for everyone.',
+          okLabel: 'Delete post',
+        });
+        if (ok) send({ t: 'content-del', id: entry.id });
+      });
+      foot.appendChild(del);
+    }
+
+    card.append(media, foot);
+    return card;
+  }
+
+  function showContentPreview() {
+    const wrap = $('contentPreview');
+    if (!wrap) return;
+    if (!pendingContentMedia) {
+      wrap.hidden = true;
+      if ($('contentPreviewImg')) { $('contentPreviewImg').hidden = true; $('contentPreviewImg').removeAttribute('src'); }
+      if ($('contentPreviewVideo')) { $('contentPreviewVideo').hidden = true; $('contentPreviewVideo').removeAttribute('src'); }
+      return;
+    }
+    wrap.hidden = false;
+    const img = $('contentPreviewImg');
+    const video = $('contentPreviewVideo');
+    if (pendingContentKind === 'video') {
+      img.hidden = true;
+      img.removeAttribute('src');
+      video.hidden = false;
+      video.src = pendingContentMedia;
+    } else {
+      video.hidden = true;
+      video.removeAttribute('src');
+      img.hidden = false;
+      img.src = pendingContentMedia;
+    }
+    $('contentPreviewName').textContent = pendingContentName || (pendingContentKind === 'video' ? 'clip.mp4' : 'animation.gif');
+    $('contentPreviewMeta').textContent =
+      (pendingContentKind === 'video' ? 'Video' : 'GIF') +
+      (pendingContentSize ? ' · ' + formatBytes(pendingContentSize) : '') +
+      ' · ready to post';
+  }
+
+  function clearContentDraft() {
+    pendingContentMedia = '';
+    pendingContentKind = '';
+    pendingContentName = '';
+    pendingContentSize = 0;
+    showContentPreview();
+  }
+
+  function postContent() {
+    if (!pendingContentMedia) {
+      toast('Attach a video or GIF first.', 'error');
+      return;
+    }
+    if (
+      !send({
+        t: 'content',
+        media: pendingContentMedia,
+        mediaKind: pendingContentKind,
+        fileName: pendingContentName,
+        fileSize: pendingContentSize,
+      })
+    )
+      return;
+    clearContentDraft();
+    toast('Posted to Content.');
+  }
+
+  if ($('contentAttachBtn')) {
+    $('contentAttachBtn').addEventListener('click', (event) => {
+      event.stopPropagation();
+      const menu = $('contentAttachMenu');
+      if (!menu) return;
+      const wasOpen = !menu.hidden;
+      hideAttachMenus();
+      menu.hidden = wasOpen;
+    });
+  }
+  document.querySelectorAll('#contentAttachMenu [data-attach]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hideAttachMenus();
+      const kind = btn.dataset.attach;
+      const input = kind === 'gif' ? $('contentFileGif') : $('contentFileVideo');
+      if (input) input.click();
+    });
+  });
+  ['contentFileGif', 'contentFileVideo'].forEach((id) => {
+    const field = $(id);
+    if (!field) return;
+    field.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        if (file.type === 'image/gif') {
+          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That GIF is larger than 25 MB.');
+          pendingContentMedia = await readDataUrl(file);
+          pendingContentKind = 'image';
+        } else if (file.type.startsWith('video/')) {
+          if (file.size > MAX_FILE_BYTES) throw new Error('That video is larger than 250 MB.');
+          toast('Uploading ' + file.name + '…');
+          const up = await uploadFile(file);
+          pendingContentMedia = up.url;
+          pendingContentKind = 'video';
+        } else {
+          throw new Error('Content only accepts videos and GIFs.');
+        }
+        pendingContentName = file.name;
+        pendingContentSize = file.size;
+        showContentPreview();
+        toast('Ready to post.');
+      } catch (err) {
+        toast(err.message || 'That file could not be attached.', 'error');
+      }
+    });
+  });
+  if ($('contentPreviewClear')) $('contentPreviewClear').addEventListener('click', clearContentDraft);
+  if ($('contentPostBtn')) $('contentPostBtn').addEventListener('click', postContent);
+
+  /* ── composer limits from admin settings ──────────────────────────────── */
+
+  function applyComposerLimits() {
+    const max = Number(state.settings && state.settings.maxText) || 50;
+    if (input) input.maxLength = max;
+    if ($('composerCount')) $('composerCount').textContent = `${input ? input.value.length : 0} / ${max}`;
+    if ($('composerHint') && state.settings && state.settings.slowmode > 0) {
+      $('composerHint').textContent = `Slowmode ${state.settings.slowmode}s · Enter to send`;
+    }
+    const lock = Boolean(state.settings && state.settings.lockChat);
+    if (input) input.disabled = lock;
+    if ($('sendBtn')) $('sendBtn').disabled = lock;
+    if (input) input.placeholder = lock ? 'Chatroom locked by an admin' : 'Write a message…  (press / to focus)';
+  }
+
+  function showAnnouncement(text) {
+    if (!text) return;
+    let bar = $('announceBar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'announceBar';
+      bar.className = 'announce';
+      const wrap = document.querySelector('.workspace');
+      if (wrap) wrap.insertBefore(bar, wrap.firstChild);
+    }
+    bar.textContent = text;
+    bar.hidden = false;
+    clearTimeout(showAnnouncement.timer);
+    showAnnouncement.timer = setTimeout(() => {
+      bar.hidden = true;
+    }, 12000);
+  }
+
+  /* ── admin panel ──────────────────────────────────────────────────────── */
+
+  const adminState = { data: null, tab: 'users', badgeImage: '', unlocked: false, busy: false };
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function adminSend(action, extra) {
+    if (adminState.busy) return;
+    adminState.busy = true;
+    setTimeout(() => (adminState.busy = false), 250);
+    send({ t: 'admin', action, ...(extra || {}) });
+  }
+
+  function openAdmin() {
+    const panel = $('adminPanel');
+    if (!panel) return;
+    panel.hidden = false;
+    requestAnimationFrame(() => panel.classList.add('is-open'));
+    $('adminGate').hidden = true;
+    $('adminBody').hidden = false;
+    send({ t: 'admin-auth', code: '' });
+    if (!adminState.data) {
+      $('adminBody').hidden = true;
+      $('adminGate').hidden = false;
+    }
+  }
+
+  function closeAdmin() {
+    const panel = $('adminPanel');
+    if (!panel) return;
+    panel.classList.remove('is-open');
+    setTimeout(() => {
+      if (!panel.classList.contains('is-open')) panel.hidden = true;
+    }, 160);
+  }
+
+  function adminUserRow(user) {
+    const row = el('div', 'adminrow');
+    const av = el('span', 'avatar avatar--sm');
+    paintAvatar(av, user.avatar, user.name || user.username, { zoom: 100, x: 50, y: 50 });
+    const info = el('div', 'adminrow__info');
+    const top = el('div', 'adminrow__top');
+    top.appendChild(el('span', 'adminrow__handle', '@' + user.username));
+    if (user.displayName) top.appendChild(el('span', 'adminrow__display', user.displayName));
+    if (user.owner) top.appendChild(el('span', 'adminflag adminflag--owner', 'OWNER'));
+    if (user.admin && !user.owner) top.appendChild(el('span', 'adminflag', 'ADMIN'));
+    if (user.banned) top.appendChild(el('span', 'adminflag adminflag--bad', 'BANNED'));
+    if (user.muted) top.appendChild(el('span', 'adminflag adminflag--warn', 'MUTED'));
+    if (user.online) top.appendChild(el('span', 'adminflag adminflag--ok', 'ONLINE'));
+    if (user.badge) top.appendChild(el('span', 'adminflag', user.badge.name));
+    info.appendChild(top);
+    info.appendChild(el('span', 'adminrow__meta', user.uid.toUpperCase() + (user.banReason ? ' · ' + user.banReason : '')));
+
+    const acts = el('div', 'adminrow__acts');
+    const mk = (label, cls, fn, disabled) => {
+      const b = el('button', 'adminbtn ' + (cls || ''), label);
+      b.type = 'button';
+      if (disabled) b.disabled = true;
+      b.addEventListener('click', fn);
+      acts.appendChild(b);
+    };
+    if (!user.owner) {
+      mk(user.banned ? 'Unban' : 'Ban', user.banned ? '' : 'adminbtn--danger', () => {
+        if (user.banned) adminSend('unban', { uid: user.uid });
+        else {
+          const reason = window.prompt('Reason for banning @' + user.username + '?', '');
+          if (reason !== null) adminSend('ban', { uid: user.uid, reason });
+        }
+      });
+      mk(user.muted ? 'Unmute' : 'Mute', '', () => adminSend(user.muted ? 'unmute' : 'mute', { uid: user.uid }));
+      mk(user.admin ? 'Unwhitelist' : 'Whitelist', '', () => adminSend(user.admin ? 'unwhitelist' : 'whitelist', { uid: user.uid }));
+    }
+    mk('Rename', '', () => {
+      const next = window.prompt('New username for @' + user.username, user.username);
+      if (next) adminSend('rename', { uid: user.uid, username: next });
+    }, user.owner);
+    mk('Clear bio', '', () => adminSend('clear-bio', { uid: user.uid }));
+    mk('Reset avatar', '', () => adminSend('reset-avatar', { uid: user.uid }));
+    mk('Reset banner', '', () => adminSend('reset-banner', { uid: user.uid }));
+    mk('Purge msgs', '', () => adminSend('purge-user-msgs', { uid: user.uid }));
+    mk('Clear DMs', '', () => adminSend('clear-dms', { uid: user.uid }));
+    mk('Sign out', '', () => adminSend('kick', { uid: user.uid }), user.owner);
+
+    row.append(av, info, acts);
+    return row;
+  }
+
+  function renderAdmin() {
+    const data = adminState.data;
+    if (!data) return;
+    if ($('adminGate')) $('adminGate').hidden = true;
+    if ($('adminBody')) $('adminBody').hidden = false;
+    if ($('adminWho')) {
+      $('adminWho').textContent = data.you && data.you.owner ? 'Owner console · @' + data.you.username : 'Admin console · @' + (data.you ? data.you.username : '');
+    }
+
+    /* users */
+    const users = $('adminUsers');
+    if (users) {
+      users.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Members'));
+      head.appendChild(el('span', 'adminpane__count', String((data.users || []).length) + ' accounts'));
+      users.appendChild(head);
+      (data.users || []).forEach((u) => users.appendChild(adminUserRow(u)));
+    }
+
+    /* messages */
+    const msgs = $('adminMessages');
+    if (msgs) {
+      msgs.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Recent messages'));
+      head.appendChild(el('span', 'adminpane__count', String((data.messages || []).length) + ' rows'));
+      msgs.appendChild(head);
+      (data.messages || [])
+        .slice()
+        .reverse()
+        .forEach((m) => {
+          const row = el('div', 'adminrow adminrow--msg');
+          const info = el('div', 'adminrow__info');
+          info.appendChild(el('span', 'adminrow__handle', '@' + (m.username || 'unknown')));
+          info.appendChild(el('span', 'adminrow__meta', (m.text || (m.media ? '[' + (m.mediaKind || 'media') + ']' : '')) + ' · ' + dateOf(m.at) + ' ' + timeOf(m.at)));
+          row.appendChild(info);
+          if (!m.deleted) {
+            const b = el('button', 'adminbtn adminbtn--danger', 'Delete');
+            b.type = 'button';
+            b.addEventListener('click', () => adminSend('del-msg', { id: m.id }));
+            row.appendChild(b);
+          } else {
+            row.appendChild(el('span', 'adminflag adminflag--bad', 'DELETED'));
+          }
+          msgs.appendChild(row);
+        });
+    }
+
+    /* content */
+    const content = $('adminContent');
+    if (content) {
+      content.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Content posts'));
+      head.appendChild(el('span', 'adminpane__count', String((data.content || []).length) + ' posts'));
+      content.appendChild(head);
+      (data.content || [])
+        .slice()
+        .reverse()
+        .forEach((c) => {
+          const row = el('div', 'adminrow adminrow--msg');
+          const info = el('div', 'adminrow__info');
+          info.appendChild(el('span', 'adminrow__handle', '@' + (c.username || 'unknown')));
+          info.appendChild(el('span', 'adminrow__meta', (c.mediaKind || 'media') + ' · ' + dateOf(c.at) + ' ' + timeOf(c.at)));
+          row.appendChild(info);
+          const b = el('button', 'adminbtn adminbtn--danger', 'Delete');
+          b.type = 'button';
+          b.addEventListener('click', () => adminSend('del-content', { id: c.id }));
+          row.appendChild(b);
+          content.appendChild(row);
+        });
+    }
+
+    /* badges */
+    const target = $('adminBadgeTarget');
+    if (target) {
+      const prev = target.value;
+      target.textContent = '';
+      (data.users || []).forEach((u) => {
+        const opt = document.createElement('option');
+        opt.value = u.uid;
+        opt.textContent = '@' + u.username + (u.badge ? ' (has ' + u.badge.name + ')' : '');
+        target.appendChild(opt);
+      });
+      if (prev) target.value = prev;
+    }
+    const badges = $('adminBadges');
+    if (badges) {
+      badges.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Active badges'));
+      head.appendChild(el('span', 'adminpane__count', String(Object.keys(data.badges || {}).length) + ' given'));
+      badges.appendChild(head);
+      (data.users || [])
+        .filter((u) => u.badge)
+        .forEach((u) => {
+          const row = el('div', 'adminrow');
+          const info = el('div', 'adminrow__info');
+          const top = el('div', 'adminrow__top');
+          top.appendChild(el('span', 'adminrow__handle', '@' + u.username));
+          const b = buildBadge(u.uid);
+          if (b) top.appendChild(b);
+          info.appendChild(top);
+          row.appendChild(info);
+          const btn = el('button', 'adminbtn adminbtn--danger', 'Remove badge');
+          btn.type = 'button';
+          btn.addEventListener('click', () => adminSend('badge-clear', { uid: u.uid }));
+          row.appendChild(btn);
+          badges.appendChild(row);
+        });
+    }
+
+    /* admins */
+    const admins = $('adminAdmins');
+    if (admins) {
+      admins.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Admin access'));
+      head.appendChild(el('span', 'adminpane__count', String((data.admins || []).length) + ' whitelisted'));
+      admins.appendChild(head);
+      (data.users || [])
+        .filter((u) => u.admin || u.owner)
+        .forEach((u) => {
+          const row = el('div', 'adminrow');
+          const info = el('div', 'adminrow__info');
+          const top = el('div', 'adminrow__top');
+          top.appendChild(el('span', 'adminrow__handle', '@' + u.username));
+          top.appendChild(el('span', 'adminflag ' + (u.owner ? 'adminflag--owner' : ''), u.owner ? 'OWNER' : 'ADMIN'));
+          info.appendChild(top);
+          row.appendChild(info);
+          if (!u.owner) {
+            const btn = el('button', 'adminbtn adminbtn--danger', 'Remove');
+            btn.type = 'button';
+            btn.addEventListener('click', () => adminSend('unwhitelist', { uid: u.uid }));
+            row.appendChild(btn);
+          }
+          admins.appendChild(row);
+        });
+    }
+
+    /* settings */
+    const settings = $('adminSettings');
+    if (settings) {
+      settings.textContent = '';
+      const s = data.settings || {};
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Console settings'));
+      head.appendChild(el('span', 'adminpane__count', 'live for everyone'));
+      settings.appendChild(head);
+
+      const toggle = (label, key, value, hint) => {
+        const row = el('div', 'adminrow');
+        const info = el('div', 'adminrow__info');
+        info.appendChild(el('span', 'adminrow__handle', label));
+        if (hint) info.appendChild(el('span', 'adminrow__meta', hint));
+        row.appendChild(info);
+        const btn = el('button', 'adminbtn ' + (value ? 'adminbtn--danger' : ''), value ? 'On' : 'Off');
+        btn.type = 'button';
+        btn.addEventListener('click', () => adminSend(key, { value: !value }));
+        row.appendChild(btn);
+        settings.appendChild(row);
+      };
+      toggle('Lock chatroom', 'lock-chat', Boolean(s.lockChat), 'Nobody can post new messages.');
+      toggle('Lock content feed', 'lock-content', Boolean(s.lockContent), 'Nobody can post videos or GIFs.');
+      toggle('Registration open', 'registration', s.registration !== false, 'Allow new accounts to register.');
+      toggle('Maintenance mode', 'maintenance', Boolean(s.maintenance), 'Show a maintenance notice to members.');
+
+      const numberRow = (label, action, value, min, max, hint) => {
+        const row = el('div', 'adminrow');
+        const info = el('div', 'adminrow__info');
+        info.appendChild(el('span', 'adminrow__handle', label));
+        if (hint) info.appendChild(el('span', 'adminrow__meta', hint));
+        row.appendChild(info);
+        const field = document.createElement('input');
+        field.type = 'number';
+        field.className = 'admininput';
+        field.min = String(min);
+        field.max = String(max);
+        field.value = String(value);
+        const btn = el('button', 'adminbtn', 'Save');
+        btn.type = 'button';
+        btn.addEventListener('click', () => adminSend(action, { value: Number(field.value) }));
+        row.append(field, btn);
+        settings.appendChild(row);
+      };
+      numberRow('Slowmode (seconds)', 'slowmode', s.slowmode || 0, 0, 300, '0 turns slowmode off.');
+      numberRow('Message length limit', 'max-text', s.maxText || 50, 10, 500, 'Applies to new chat messages.');
+
+      const annRow = el('div', 'adminrow');
+      const annInfo = el('div', 'adminrow__info');
+      annInfo.appendChild(el('span', 'adminrow__handle', 'Announcement'));
+      annInfo.appendChild(el('span', 'adminrow__meta', 'Shown as a banner to everyone.'));
+      annRow.appendChild(annInfo);
+      const annInput = document.createElement('input');
+      annInput.type = 'text';
+      annInput.className = 'admininput admininput--wide';
+      annInput.maxLength = 200;
+      annInput.value = s.announcement || '';
+      annInput.placeholder = 'Type an announcement…';
+      const annBtn = el('button', 'adminbtn', 'Send');
+      annBtn.type = 'button';
+      annBtn.addEventListener('click', () => adminSend('announce', { text: annInput.value }));
+      annRow.append(annInput, annBtn);
+      settings.appendChild(annRow);
+
+      const exportRow = el('div', 'adminrow');
+      const exInfo = el('div', 'adminrow__info');
+      exInfo.appendChild(el('span', 'adminrow__handle', 'Export state'));
+      exInfo.appendChild(el('span', 'adminrow__meta', 'Download a JSON backup of all messages, accounts and settings.'));
+      exportRow.appendChild(exInfo);
+      const exBtn = el('button', 'adminbtn', 'Download');
+      exBtn.type = 'button';
+      exBtn.addEventListener('click', () => adminSend('export'));
+      exportRow.appendChild(exBtn);
+      settings.appendChild(exportRow);
+    }
+
+    /* audit */
+    const audit = $('adminAudit');
+    if (audit) {
+      audit.textContent = '';
+      const head = el('div', 'adminpane__head');
+      head.appendChild(el('h3', null, 'Audit log'));
+      head.appendChild(el('span', 'adminpane__count', String((data.audit || []).length) + ' entries'));
+      audit.appendChild(head);
+      (data.audit || []).forEach((entry) => {
+        const row = el('div', 'adminrow adminrow--msg');
+        const info = el('div', 'adminrow__info');
+        info.appendChild(el('span', 'adminrow__handle', '@' + entry.by + ' · ' + entry.action));
+        info.appendChild(el('span', 'adminrow__meta', entry.detail + ' · ' + dateOf(entry.at) + ' ' + timeOf(entry.at)));
+        row.appendChild(info);
+        audit.appendChild(row);
+      });
+    }
+  }
+
+  if ($('adminOpen')) $('adminOpen').addEventListener('click', openAdmin);
+  if ($('adminClose')) $('adminClose').addEventListener('click', closeAdmin);
+  if ($('adminScrim')) $('adminScrim').addEventListener('click', closeAdmin);
+  if ($('adminUnlock')) {
+    $('adminUnlock').addEventListener('click', () => {
+      const code = ($('adminCode').value || '').trim();
+      if (!code) {
+        $('adminGateMsg').textContent = 'Enter the access code.';
+        $('adminGateMsg').className = 'admin__gate-msg is-error';
+        return;
+      }
+      adminState.unlocked = true;
+      send({ t: 'admin-auth', code });
+    });
+  }
+  if ($('adminCode')) {
+    $('adminCode').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') $('adminUnlock').click();
+    });
+  }
+  document.querySelectorAll('#adminTabs [data-admin-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      adminState.tab = btn.dataset.adminTab;
+      document.querySelectorAll('#adminTabs [data-admin-tab]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      document.querySelectorAll('.admin__pane').forEach((pane) => {
+        pane.classList.toggle('is-active', pane.dataset.adminPane === adminState.tab);
+      });
+    });
+  });
+  if ($('adminBadgeFile')) {
+    $('adminBadgeFile').addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        adminState.badgeImage = await prepareUpload(file, 128, true, 512 * 1024);
+        toast('Badge image ready.');
+      } catch (err) {
+        toast(err.message || 'That image could not be used.', 'error');
+      }
+    });
+  }
+  if ($('adminBadgeGive')) {
+    $('adminBadgeGive').addEventListener('click', () => {
+      const uidValue = $('adminBadgeTarget').value;
+      const name = ($('adminBadgeName').value || '').trim();
+      const icon = ($('adminBadgeIcon').value || '').trim();
+      if (!uidValue) return toast('Pick a member first.', 'error');
+      if (!name) return toast('Give the badge a name.', 'error');
+      adminSend('badge-set', { uid: uidValue, name, icon, image: adminState.badgeImage });
+      $('adminBadgeName').value = '';
+      $('adminBadgeIcon').value = '';
+      adminState.badgeImage = '';
     });
   }
 

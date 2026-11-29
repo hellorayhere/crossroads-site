@@ -9,15 +9,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.6.3" />
-<link rel="stylesheet" href="v6.css?v=7.6.3" />
-<link rel="stylesheet" href="v6.2.css?v=7.6.3" />
-<link rel="stylesheet" href="v6.3.css?v=7.6.3" />
-<link rel="stylesheet" href="v6.4.css?v=7.6.3" />
-<link rel="stylesheet" href="v7.css?v=7.6.3" />
-<link rel="stylesheet" href="v7.4.css?v=7.6.3" />
-<link rel="stylesheet" href="v7.5.css?v=7.6.3" />
-<link rel="stylesheet" href="v7.6.css?v=7.6.3" />
+<link rel="stylesheet" href="styles.css?v=7.7.0" />
+<link rel="stylesheet" href="v6.css?v=7.7.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.7.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.7.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.7.0" />
+<link rel="stylesheet" href="v7.css?v=7.7.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.7.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.7.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.7.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.7.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -54,7 +55,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.6.3</span>
+      <span>Build 7.7.0</span>
     </div>
   </div>
 </div>
@@ -104,7 +105,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.6.3</span>
+      <span class="auth__foot-item">Build 7.7.0</span>
     </div>
   </div>
 
@@ -239,6 +240,9 @@
       <button class="tab is-active" role="tab" aria-selected="true" data-tab="chatroom" id="tab-chatroom">
         Chatroom <span class="tab__count" id="countChat">0</span>
       </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="content" id="tab-content">
+        Content <span class="tab__count" id="countContent">0</span>
+      </button>
       <button class="tab" role="tab" aria-selected="false" data-tab="dms" id="tab-dms">
         <span class="tab__long">Direct Messages</span><span class="tab__short">DMs</span>
         <span class="tab__count" id="countDms">0</span>
@@ -254,9 +258,18 @@
     </nav>
 
     <div class="topbar__right">
-      <button class="me" id="meBtn" type="button" title="Open settings">
-        <span class="avatar avatar--xs" id="meAvatar" data-initials="?"></span>
-        <span class="me__name" id="meName">—</span>
+      <button class="me" id="meBtn" type="button" title="Open settings" aria-label="Open settings">
+        <span class="me__avatarwrap">
+          <span class="avatar avatar--xs" id="meAvatar" data-initials="?"></span>
+          <span class="me__status" aria-hidden="true"></span>
+        </span>
+        <span class="me__text">
+          <span class="me__name" id="meName">—</span>
+          <span class="me__hint">Open settings</span>
+        </span>
+        <span class="me__gear" aria-hidden="true">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.7v1.5M8 12.8v1.5M1.7 8h1.5M12.8 8h1.5M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>
+        </span>
       </button>
     </div>
   </header>
@@ -351,6 +364,52 @@
             <input type="file" id="mediaFileGif" accept="image/gif" hidden />
             <input type="file" id="mediaFileAny" hidden />
           </div>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="panel" id="panel-content" role="tabpanel" aria-labelledby="tab-content" hidden>
+      <div class="contentfeed">
+        <header class="contentfeed__head">
+          <div>
+            <h2 class="page__title">Content</h2>
+            <p class="page__sub">Videos and GIFs only &mdash; no text posts. Use the same attach button as the chatroom.</p>
+          </div>
+          <span class="pill" id="contentPill">0 posts</span>
+        </header>
+
+        <div class="contentfeed__grid" id="contentGrid"></div>
+        <p class="contentfeed__empty" id="contentEmpty">Nothing here yet. Post the first clip or GIF.</p>
+
+        <div class="contentcomposer" id="contentComposer">
+          <div class="contentcomposer__preview" id="contentPreview" hidden>
+            <img id="contentPreviewImg" alt="Content preview" hidden />
+            <video id="contentPreviewVideo" muted playsinline hidden></video>
+            <div class="contentcomposer__meta">
+              <span class="contentcomposer__name" id="contentPreviewName">clip.mp4</span>
+              <span class="contentcomposer__note" id="contentPreviewMeta">ready to post</span>
+            </div>
+            <button type="button" class="contentcomposer__x" id="contentPreviewClear" aria-label="Remove attachment">Remove</button>
+          </div>
+
+          <div class="contentcomposer__row">
+            <button type="button" class="composer__icon" id="contentAttachBtn" title="Attach a video or GIF" aria-label="Attach a video or GIF">Attach</button>
+            <span class="contentcomposer__hint">MP4, WEBM or GIF &middot; up to 250 MB</span>
+            <button type="button" class="btn btn--solid btn--sm" id="contentPostBtn">Post</button>
+            <div class="attachmenu" id="contentAttachMenu" hidden>
+              <button type="button" class="attachmenu__item" data-attach="gif">
+                <span class="attachmenu__label">GIF</span>
+                <span class="attachmenu__note">Animation preserved &middot; up to 25 MB</span>
+              </button>
+              <button type="button" class="attachmenu__item" data-attach="video">
+                <span class="attachmenu__label">Video</span>
+                <span class="attachmenu__note">MP4 or WEBM &middot; up to 250 MB</span>
+              </button>
+            </div>
+          </div>
+          <input type="file" id="contentFileGif" accept="image/gif" hidden />
+          <input type="file" id="contentFileVideo" accept="video/mp4,video/webm,video/quicktime" hidden />
         </div>
       </div>
     </section>
@@ -490,7 +549,6 @@
               aria-label="Entry body"
             ></textarea>
             <div class="notepad__foot">
-              <span class="hint">Plain text. Line breaks are preserved.</span>
               <div class="notepad__actions">
                 <button type="button" class="btn btn--quiet" id="doxClear">Clear</button>
                 <button type="submit" class="btn btn--solid" id="doxSubmit">
@@ -583,7 +641,6 @@
                 <span class="webhook-doc__chip">content</span>
                 <span class="webhook-doc__chip">username</span>
                 <span class="webhook-doc__chip">embeds</span>
-                <span class="webhook-doc__note">Discord-style JSON. Plain text works too.</span>
               </div>
             </div>
           </div>
@@ -864,6 +921,7 @@
               <div><dt>Transport</dt><dd>WebSocket · TLS 1.3</dd></div>
             </dl>
             <div class="card__actions">
+              <button type="button" class="btn btn--quiet" id="adminOpen">Admin panel</button>
               <button type="button" class="btn btn--quiet btn--danger" id="signOut">Sign out</button>
             </div>
           </div>
@@ -872,6 +930,60 @@
     </section>
 
   </main>
+</div>
+
+
+<div class="admin" id="adminPanel" hidden>
+  <div class="admin__scrim" id="adminScrim"></div>
+  <div class="admin__sheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+    <header class="admin__head">
+      <div class="admin__heading">
+        <h2 class="admin__title" id="adminTitle">Admin panel</h2>
+        <p class="admin__sub" id="adminWho">Restricted console</p>
+      </div>
+      <button type="button" class="admin__close" id="adminClose" aria-label="Close admin panel">Close</button>
+    </header>
+
+    <div class="admin__gate" id="adminGate">
+      <p class="admin__gate-title">Enter the admin access code</p>
+      <p class="admin__gate-sub">The owner account and whitelisted admins skip this step.</p>
+      <div class="admin__gate-row">
+        <input type="password" id="adminCode" placeholder="Access code" autocomplete="off" />
+        <button type="button" class="btn btn--solid btn--sm" id="adminUnlock">Unlock</button>
+      </div>
+      <p class="admin__gate-msg" id="adminGateMsg"></p>
+    </div>
+
+    <div class="admin__body" id="adminBody" hidden>
+      <nav class="admin__tabs" id="adminTabs">
+        <button type="button" class="admin__tab is-active" data-admin-tab="users">Users</button>
+        <button type="button" class="admin__tab" data-admin-tab="messages">Messages</button>
+        <button type="button" class="admin__tab" data-admin-tab="content">Content</button>
+        <button type="button" class="admin__tab" data-admin-tab="badges">Badges</button>
+        <button type="button" class="admin__tab" data-admin-tab="admins">Admins</button>
+        <button type="button" class="admin__tab" data-admin-tab="settings">Settings</button>
+        <button type="button" class="admin__tab" data-admin-tab="audit">Audit</button>
+      </nav>
+      <div class="admin__panes">
+        <section class="admin__pane is-active" data-admin-pane="users"><div id="adminUsers"></div></section>
+        <section class="admin__pane" data-admin-pane="messages"><div id="adminMessages"></div></section>
+        <section class="admin__pane" data-admin-pane="content"><div id="adminContent"></div></section>
+        <section class="admin__pane" data-admin-pane="badges">
+          <div class="admin__badgeform">
+            <label class="admin__field"><span>Member</span><select id="adminBadgeTarget"></select></label>
+            <label class="admin__field"><span>Badge name</span><input id="adminBadgeName" maxlength="24" placeholder="Founder" /></label>
+            <label class="admin__field"><span>Icon (emoji or text)</span><input id="adminBadgeIcon" maxlength="8" placeholder="&#9733;" /></label>
+            <label class="admin__field"><span>Badge image (optional)</span><input id="adminBadgeFile" type="file" accept="image/*" /></label>
+            <button type="button" class="btn btn--solid btn--sm" id="adminBadgeGive">Give badge</button>
+          </div>
+          <div id="adminBadges"></div>
+        </section>
+        <section class="admin__pane" data-admin-pane="admins"><div id="adminAdmins"></div></section>
+        <section class="admin__pane" data-admin-pane="settings"><div id="adminSettings"></div></section>
+        <section class="admin__pane" data-admin-pane="audit"><div id="adminAudit"></div></section>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="modal" id="modal" hidden>
@@ -935,18 +1047,16 @@
 <div class="profilecard" id="profileCard" hidden>
   <div class="profilecard__scrim" id="profileCardScrim"></div>
   <div class="profilecard__card" role="dialog" aria-modal="true" aria-labelledby="pcHandle">
-    <button type="button" class="profilecard__close" id="profileCardClose" aria-label="Close profile">
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
-    </button>
     <div class="profilecard__banner" id="pcBanner" aria-hidden="true">
       <img class="profilecard__bannerimg" id="pcBannerImg" alt="" decoding="async" draggable="false" />
     </div>
     <div class="profilecard__top">
       <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
       <div class="profilecard__ident">
-        <p class="profilecard__display" id="pcDisplay"></p>
         <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
+        <p class="profilecard__display" id="pcDisplay"></p>
       </div>
+      <div class="profilecard__badge" id="pcBadge" hidden></div>
     </div>
     <p class="profilecard__bio" id="pcBio"></p>
     <div class="profilecard__stats">
@@ -1145,6 +1255,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.6.3"></script>
+<script src="app.js?v=7.7.0"></script>
 </body>
 </html>

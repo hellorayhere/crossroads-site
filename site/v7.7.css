@@ -1,0 +1,1406 @@
+/* ============================================================================
+   Crossroads v7.7
+   Mini profile (circle avatar, handle-first, entrance animation, accent
+   isolation), revamped "Open settings" button, badge chips, Content tab,
+   admin console, composer previews and Friends / New messages polish.
+   ========================================================================== */
+
+/* ───────────────────────────── 1. Mini profile ───────────────────────────── */
+
+/* Round avatar, pushed further left, with a soft ring so it reads as a face
+   rather than a cropped square. Scoped to #profileCard so it outranks the
+   v7.6 layer. */
+#profileCard .profilecard__avatar {
+  border-radius: 50%;
+  width: 96px;
+  height: 96px;
+  margin-left: -18px;
+  border-width: 3px;
+  border-color: var(--panel, #101112);
+  font-size: 26px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+#profileCard .profilecard__top {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 0 30px 0 20px;
+  margin-top: -42px;
+}
+
+/* @handle first, display name beside it — one baseline, no stacking. */
+#profileCard .profilecard__ident {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 0;
+  padding-bottom: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#profileCard .profilecard__handle {
+  order: 1;
+  font-size: 27px;
+  font-weight: 640;
+  letter-spacing: -0.028em;
+  line-height: 1.12;
+  margin: 0;
+}
+
+#profileCard .profilecard__handle.is-solo {
+  font-size: 30px;
+}
+
+#profileCard .profilecard__display {
+  order: 2;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  line-height: 1.2;
+  margin: 0;
+  padding: 0;
+  color: var(--pc-ink-dim, var(--text-3));
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#profileCard .profilecard__display:empty,
+#profileCard .profilecard__display[hidden] {
+  display: none;
+}
+
+/* The badge sits on its own line directly under the handle + display name. */
+#profileCard .profilecard__badge {
+  order: 3;
+  flex: 0 0 100%;
+  align-self: flex-start;
+  margin: 2px 0 0 94px;
+  padding-bottom: 6px;
+}
+
+/* Entrance: scrim fades, card lifts and settles. */
+.profilecard.is-open .profilecard__scrim {
+  opacity: 1;
+}
+
+#profileCard.is-open .profilecard__card {
+  animation: pcPop 0.34s cubic-bezier(0.16, 0.9, 0.24, 1) both;
+}
+
+#profileCard.is-open .profilecard__avatar {
+  animation: pcAvatar 0.46s cubic-bezier(0.16, 0.9, 0.24, 1) 0.04s both;
+}
+
+#profileCard.is-open .profilecard__ident {
+  animation: pcIdent 0.42s cubic-bezier(0.16, 0.9, 0.24, 1) 0.08s both;
+}
+
+#profileCard.is-open .profilecard__bio,
+#profileCard.is-open .profilecard__stats,
+#profileCard.is-open .profilecard__actions {
+  animation: pcFade 0.44s cubic-bezier(0.16, 0.9, 0.24, 1) 0.12s both;
+}
+
+@keyframes pcPop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pcAvatar {
+  from {
+    opacity: 0;
+    transform: scale(0.76) rotate(-7deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes pcIdent {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pcFade {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 720px) {
+  #profileCard .profilecard__avatar {
+    width: 78px;
+    height: 78px;
+    margin-left: -10px;
+    font-size: 21px;
+  }
+  #profileCard .profilecard__top {
+    padding: 0 18px 0 14px;
+    margin-top: -34px;
+    gap: 12px;
+  }
+  #profileCard .profilecard__handle {
+    font-size: 21px;
+  }
+  #profileCard .profilecard__display {
+    font-size: 13px;
+  }
+}
+
+/* ─────────────── 2. Accent isolation (colour never leaks) ───────────────── */
+/* The member colour is decoration only. Text, buttons and controls always sit
+   on an opaque surface with a fixed, contrast-checked ink so a bright or muddy
+   profile colour can never wash out a label. */
+
+#profileCard .profilecard__card.has-accent {
+  --pc-ink: var(--text);
+  --pc-ink-dim: var(--text-3);
+  --pc-surface: var(--panel-2);
+  --pc-surface-strong: var(--panel-2);
+  --pc-surface-hover: var(--panel-3, var(--panel-2));
+  --pc-line: var(--line);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__ident,
+#profileCard .profilecard__card.has-accent .profilecard__top {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__handle {
+  color: #fff;
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__display {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__bio,
+#profileCard .profilecard__card.has-accent .profilecard__stat,
+#profileCard .profilecard__card.has-accent .profilecard__status,
+#profileCard .profilecard__card.has-accent .profilecard__note {
+  background: rgba(10, 11, 13, 0.62);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-2);
+  text-shadow: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__stat-v,
+#profileCard .profilecard__card.has-accent .profilecard__bio a {
+  color: var(--text);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__stat-k {
+  color: var(--text-4);
+}
+
+/* Buttons keep their own palette — no accent tint, no inherited glow. */
+#profileCard .profilecard__card.has-accent .profilecard__actions .btn {
+  background: rgba(10, 11, 13, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: var(--text);
+  text-shadow: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__actions .btn:hover {
+  background: rgba(22, 24, 28, 0.9);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__actions .btn--solid {
+  background: var(--text);
+  border-color: var(--text);
+  color: #0b0c0e;
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__actions .btn--solid:hover {
+  background: #fff;
+  border-color: #fff;
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__actions .btn--danger {
+  color: #ffb4ae;
+  border-color: rgba(255, 120, 110, 0.4);
+}
+
+/* ──────────────────── 3. Top-right "Open settings" button ───────────────── */
+
+.me {
+  height: 42px;
+  padding: 0 12px 0 5px;
+  gap: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.me:hover {
+  border-color: var(--line-2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.me:active {
+  transform: scale(0.985);
+}
+
+.me:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
+}
+
+.me__avatarwrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.me__avatarwrap .avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.me__status {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok, #8fae9b);
+  border: 2px solid var(--bg, #0b0c0e);
+  box-shadow: 0 0 0 2px rgba(143, 174, 155, 0.16);
+}
+
+.me__status[data-state='off'] {
+  background: var(--text-4);
+  box-shadow: none;
+}
+
+.me__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.me__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.me__hint {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+  white-space: nowrap;
+}
+
+.me__gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-3);
+  transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease,
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.me__gear svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.me:hover .me__gear {
+  color: var(--text);
+  border-color: var(--line-2);
+  background: rgba(255, 255, 255, 0.07);
+  transform: rotate(45deg);
+}
+
+@media (max-width: 720px) {
+  .me {
+    height: 38px;
+    padding: 0 6px;
+    gap: 0;
+  }
+  .me__text,
+  .me__gear {
+    display: none;
+  }
+}
+
+/* ─────────────────────────── 4. Badge chips ─────────────────────────────── */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  max-width: 100%;
+  padding: 0 7px 0 4px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, rgba(255, 255, 255, 0.03));
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  overflow: hidden;
+  flex: none;
+}
+
+.badge__img {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  object-fit: cover;
+  flex: none;
+}
+
+.badge__icon {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--accent);
+  flex: none;
+}
+
+.badge__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg .badge {
+  margin-top: 4px;
+}
+
+.profilecard__badge .badge {
+  height: 21px;
+  font-size: 9.5px;
+}
+
+/* ────────────────────────── 5. Content tab feed ─────────────────────────── */
+
+.contentfeed {
+  height: 100%;
+  overflow-y: auto;
+  padding: 18px 18px 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+}
+
+.contentfeed__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.contentfeed__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.contentfeed__empty {
+  margin: 26px auto;
+  max-width: 380px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-4);
+}
+
+.contentcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+  animation: contentIn 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.contentcard:hover {
+  border-color: var(--line-2);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.36);
+}
+
+@keyframes contentIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.contentcard__media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #000;
+}
+
+.contentcard__media img,
+.contentcard__media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.contentcard__media img {
+  cursor: zoom-in;
+}
+
+.contentcard__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-top: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.contentcard__who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.contentcard__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contentcard__meta {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--text-4);
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contentcard__del {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 120, 110, 0.28);
+  background: transparent;
+  color: #e79a94;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.contentcard__del:hover {
+  background: rgba(255, 120, 110, 0.14);
+  color: #ffb4ae;
+}
+
+/* Composer docked to the bottom of the feed */
+.contentcomposer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.32);
+}
+
+.contentcomposer__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* The content attach button carries a word, not a glyph, so it needs room. */
+#contentAttachBtn {
+  width: auto;
+  min-width: 78px;
+  height: 34px;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+#contentAttachBtn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--line-2);
+  color: var(--text);
+}
+
+.contentcomposer__hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.contentcomposer__preview {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.contentcomposer__preview[hidden] {
+  display: none;
+}
+
+.contentcomposer__preview img,
+.contentcomposer__preview video {
+  width: 84px;
+  height: 60px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #000;
+}
+
+.contentcomposer__preview img[hidden],
+.contentcomposer__preview video[hidden] {
+  display: none;
+}
+
+.contentcomposer__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.contentcomposer__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contentcomposer__note {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.contentcomposer__x {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.contentcomposer__x:hover {
+  color: var(--text);
+  border-color: var(--line-2);
+}
+
+/* Chat composer preview: video + file card */
+.composer__preview {
+  align-items: center;
+}
+
+.composer__preview video,
+#mediaPreviewVideo {
+  width: 96px;
+  height: 68px;
+  flex: none;
+  border-radius: 9px;
+  object-fit: cover;
+  background: #000;
+}
+
+.composer__preview .previewfile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.composer__preview .previewfile__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.composer__preview .previewfile__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.composer__preview .previewfile__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer__preview .previewfile__size {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+/* ────────────────────────── 6. Admin console ────────────────────────────── */
+
+.admin {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+}
+
+.admin[hidden] {
+  display: none;
+}
+
+.admin__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 4, 5, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.admin.is-open .admin__scrim {
+  opacity: 1;
+}
+
+.admin__sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(940px, 100%);
+  height: min(86vh, 760px);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  background-color: #0f1113;
+  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(14px) scale(0.985);
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.16, 0.9, 0.24, 1);
+}
+
+.admin.is-open .admin__sheet {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.admin__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent);
+}
+
+.admin__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.admin__sub {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.admin__close {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.admin__close:hover {
+  color: var(--text);
+  border-color: var(--line-2);
+}
+
+.admin__gate {
+  margin: auto;
+  width: min(420px, 100%);
+  padding: 26px;
+  text-align: center;
+}
+
+.admin__gate[hidden] {
+  display: none;
+}
+
+.admin__gate-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.admin__gate-sub {
+  margin: 0 0 16px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-4);
+}
+
+.admin__gate-row {
+  display: flex;
+  gap: 8px;
+}
+
+.admin__gate-row input {
+  flex: 1 1 auto;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.admin__gate-row input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.admin__gate-msg {
+  margin: 12px 0 0;
+  min-height: 14px;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.admin__gate-msg.is-error {
+  color: #e79a94;
+}
+
+.admin__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.admin__body[hidden] {
+  display: none;
+}
+
+.admin__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.admin__tab {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.admin__tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.admin__tab.is-active {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--line);
+}
+
+.admin__panes {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+.admin__pane {
+  display: none;
+}
+
+.admin__pane.is-active {
+  display: block;
+}
+
+.adminpane__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+
+.adminpane__head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.adminpane__count {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.adminrow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.adminrow + .adminrow {
+  margin-top: 3px;
+}
+
+.adminrow:hover {
+  background: rgba(255, 255, 255, 0.028);
+  border-color: var(--line);
+}
+
+.adminrow--msg {
+  align-items: flex-start;
+}
+
+.adminrow__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.adminrow__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.adminrow__handle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.adminrow__display {
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.adminrow__meta {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--text-4);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.adminrow__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: flex-end;
+  max-width: 68%;
+}
+
+.adminbtn {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.adminbtn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--line-2);
+}
+
+.adminbtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.adminbtn--danger {
+  color: #e79a94;
+  border-color: rgba(255, 120, 110, 0.26);
+}
+
+.adminbtn--danger:hover {
+  color: #ffb4ae;
+  background: rgba(255, 120, 110, 0.12);
+  border-color: rgba(255, 120, 110, 0.44);
+}
+
+.adminflag {
+  flex: none;
+  height: 16px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adminflag--owner {
+  color: #ffd479;
+  border-color: rgba(255, 212, 121, 0.34);
+  background: rgba(255, 212, 121, 0.1);
+}
+
+.adminflag--bad {
+  color: #e79a94;
+  border-color: rgba(255, 120, 110, 0.32);
+  background: rgba(255, 120, 110, 0.1);
+}
+
+.adminflag--warn {
+  color: #e8c58a;
+  border-color: rgba(232, 197, 138, 0.3);
+  background: rgba(232, 197, 138, 0.09);
+}
+
+.adminflag--ok {
+  color: #9dc6ad;
+  border-color: rgba(157, 198, 173, 0.3);
+  background: rgba(157, 198, 173, 0.09);
+}
+
+.admininput {
+  width: 78px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.admininput--wide {
+  width: auto;
+  flex: 1 1 220px;
+  font-family: inherit;
+}
+
+.admininput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.admin__badgeform {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  margin-bottom: 14px;
+}
+
+.admin__field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.admin__field > span {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.admin__field input,
+.admin__field select {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.admin__field input[type='file'] {
+  height: auto;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+
+.admin__field input:focus,
+.admin__field select:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.admin__badgeform .btn {
+  align-self: end;
+  justify-self: start;
+}
+
+@media (max-width: 720px) {
+  .admin {
+    padding: 0;
+  }
+  .admin__sheet {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+  }
+  .adminrow {
+    flex-wrap: wrap;
+  }
+  .adminrow__acts {
+    max-width: 100%;
+    justify-content: flex-start;
+    width: 100%;
+  }
+}
+
+/* ───────────────────────── 7. Announcement bar ──────────────────────────── */
+
+.announce {
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  transform: translate(-50%, -12px);
+  z-index: 230;
+  max-width: min(560px, calc(100vw - 28px));
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.16, 0.9, 0.24, 1);
+  pointer-events: none;
+}
+
+.announce.is-open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ─────────────── 8. Friends / New messages polish (v7.7) ────────────────── */
+
+.dm-page__sheet {
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+
+.dm-page__title {
+  letter-spacing: -0.015em;
+}
+
+.friends__list,
+.dmpicker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.friends__item,
+.dmpicker__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.018);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.friends__item:hover,
+.dmpicker__item:hover {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: var(--line);
+  transform: translateX(2px);
+}
+
+.friends__item .avatar,
+.dmpicker__item .avatar {
+  flex: none;
+  border-radius: 50%;
+}
+
+.friends__empty,
+.dmpicker__empty {
+  padding: 22px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-4);
+}
+
+.dm-page__search input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+/* ─────────────────────────── 9. Motion opt-out ──────────────────────────── */
+
+body.is-calm .profilecard__card,
+body.is-calm .profilecard__avatar,
+body.is-calm .profilecard__ident,
+body.is-calm .profilecard__bio,
+body.is-calm .profilecard__stats,
+body.is-calm .profilecard__actions,
+body.is-calm .contentcard,
+body.is-calm .admin__sheet,
+body.is-calm .announce {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+body.is-calm .me:hover .me__gear {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profilecard.is-open .profilecard__card,
+  .profilecard.is-open .profilecard__avatar,
+  .profilecard.is-open .profilecard__ident,
+  .profilecard.is-open .profilecard__bio,
+  .profilecard.is-open .profilecard__stats,
+  .profilecard.is-open .profilecard__actions,
+  .contentcard {
+    animation: none !important;
+  }
+}
