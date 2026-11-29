@@ -39,6 +39,31 @@ function persist() {
   storage.save(() => state);
 }
 
+/* Union two copies of the state so a deploy overlap (old instance still
+   running while the new one boots) can never drop messages or accounts. */
+function mergeStates(local, remote) {
+  const merged = {
+    messages: [], doxes: [], accounts: {}, sessions: {},
+  };
+  const byId = (a, b) => (a.at || 0) - (b.at || 0);
+
+  const messages = new Map();
+  for (const entry of [...(remote.messages || []), ...(local.messages || [])]) {
+    if (entry && entry.id) messages.set(entry.id, entry);
+  }
+  merged.messages = [...messages.values()].sort(byId).slice(-LIMITS.messages);
+
+  const doxes = new Map();
+  for (const entry of [...(remote.doxes || []), ...(local.doxes || [])]) {
+    if (entry && entry.id) doxes.set(entry.id, entry);
+  }
+  merged.doxes = [...doxes.values()].sort(byId).slice(-LIMITS.doxes);
+
+  merged.accounts = { ...(remote.accounts || {}), ...(local.accounts || {}) };
+  merged.sessions = { ...(remote.sessions || {}), ...(local.sessions || {}) };
+  return merged;
+}
+
 /* ------------------------------------------------------------- helpers -- */
 
 const uid = () => crypto.randomBytes(9).toString('hex');
@@ -554,6 +579,10 @@ async function migrateInlineImages() {
 }
 
 async function boot() {
+  storage.setMergeHandler((remote) => {
+    state = mergeStates(state, remote);
+    return state;
+  });
   await storage.ensureRepo();
   state = await storage.load();
   server.listen(PORT, () => {

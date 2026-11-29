@@ -148,6 +148,14 @@ async function readBlob(id) {
 
 let stateSha = null;
 let lastPushed = '';
+let mergeHandler = null;
+
+/** Called when the remote copy moved underneath us (e.g. during a deploy
+ *  overlap). The handler merges remote into the live state and returns the
+ *  merged object so we can retry the push without losing anything. */
+function setMergeHandler(fn) {
+  mergeHandler = fn;
+}
 let pushChain = Promise.resolve();
 let pushTimer = null;
 let dirty = null;
@@ -224,6 +232,16 @@ async function pushState(payload) {
       if (result && result.conflict) {
         const current = await ghGet('state.json');
         stateSha = current ? current.sha : null;
+        if (current && current.content && mergeHandler) {
+          try {
+            const remote = JSON.parse(Buffer.from(current.content, 'base64').toString('utf8'));
+            const merged = mergeHandler(remote);
+            payload = JSON.stringify(merged);
+            continue;
+          } catch (err) {
+            log('merge failed:', err.message);
+          }
+        }
         continue;
       }
       stateSha = result && result.content ? result.content.sha : stateSha;
@@ -286,6 +304,7 @@ async function ensureRepo() {
 
 module.exports = {
   enabled: remoteEnabled,
+  setMergeHandler,
   repo: REPO,
   load,
   save,
