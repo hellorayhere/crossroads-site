@@ -26,6 +26,7 @@ const LIMITS = {
   media: 25 * 1024 * 1024,
   video: 25 * 1024 * 1024,
   background: 25 * 1024 * 1024,
+  banner: 25 * 1024 * 1024,
   reply: 160,
   messages: 400,
   doxes: 250,
@@ -221,6 +222,10 @@ function publicProfile(account) {
     theme: THEMES.includes(account.theme) ? account.theme : DEFAULT_THEME,
     background: storage.present(account.background || ''),
     bgZoom: account.bgZoom || 100,
+    banner: storage.present(account.banner || ''),
+    bannerZoom: account.bannerZoom || 100,
+    bannerX: account.bannerX == null ? 50 : account.bannerX,
+    bannerY: account.bannerY == null ? 50 : account.bannerY,
     bgX: account.bgX == null ? 50 : account.bgX,
     bgY: account.bgY == null ? 50 : account.bgY,
     createdAt: account.createdAt || 0,
@@ -287,6 +292,10 @@ function online() {
         avatarZoom: acc.avatarZoom || 100,
         avatarX: acc.avatarX == null ? 50 : acc.avatarX,
         avatarY: acc.avatarY == null ? 50 : acc.avatarY,
+        banner: storage.present(acc.banner || ''),
+        bannerZoom: acc.bannerZoom || 100,
+        bannerX: acc.bannerX == null ? 50 : acc.bannerX,
+        bannerY: acc.bannerY == null ? 50 : acc.bannerY,
         createdAt: acc.createdAt || 0,
         joinedAt: meta.joinedAt,
         connections: 1,
@@ -372,7 +381,7 @@ app.get('/healthz', (_req, res) =>
     clients: sockets.size,
     durable: storage.enabled,
     store: storage.enabled ? storage.repo : '',
-    build: '6.3.0',
+    build: '6.4.0',
   })
 );
 
@@ -427,6 +436,10 @@ app.post('/api/register', async (req, res) => {
     bgZoom: 100,
     bgX: 50,
     bgY: 50,
+    banner: '',
+    bannerZoom: 100,
+    bannerX: 50,
+    bannerY: 50,
     createdAt: Date.now(),
   };
   state.accounts[usernameKey(username)] = account;
@@ -572,6 +585,16 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
   res.json({ ok: true, id: entry.id });
 });
 
+/* Fresh public profile for the mini profile card. Message rows only carry the
+ * snapshot taken when they were sent, so a banner or bio change would not show
+ * up on old rows without this lookup. */
+app.get('/api/profile/:uid', (req, res) => {
+  const account = accountByUid(req.params.uid);
+  if (!account) return res.status(404).json({ error: 'No such member.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(publicProfile(account));
+});
+
 app.get('/blob/:id', async (req, res) => {
   try {
     const buffer = await storage.readBlob(req.params.id);
@@ -683,6 +706,16 @@ wss.on('connection', (ws) => {
       if (msg.avatarZoom !== undefined) account.avatarZoom = clampNum(msg.avatarZoom, 100, 300, account.avatarZoom || 100);
       if (msg.avatarX !== undefined) account.avatarX = clampNum(msg.avatarX, 0, 100, account.avatarX == null ? 50 : account.avatarX);
       if (msg.avatarY !== undefined) account.avatarY = clampNum(msg.avatarY, 0, 100, account.avatarY == null ? 50 : account.avatarY);
+
+      /* Profile banner — the wide strip behind the avatar on the mini profile. */
+      if (isDataImage(msg.banner) && msg.banner.length <= LIMITS.banner) {
+        account.banner = await storage.ingest(msg.banner);
+      } else if (msg.banner === '') {
+        account.banner = '';
+      }
+      if (msg.bannerZoom !== undefined) account.bannerZoom = clampNum(msg.bannerZoom, 100, 300, account.bannerZoom || 100);
+      if (msg.bannerX !== undefined) account.bannerX = clampNum(msg.bannerX, 0, 100, account.bannerX == null ? 50 : account.bannerX);
+      if (msg.bannerY !== undefined) account.bannerY = clampNum(msg.bannerY, 0, 100, account.bannerY == null ? 50 : account.bannerY);
 
       state.accounts[usernameKey(username)] = account;
       persist();

@@ -30,6 +30,10 @@
     bgZoom: 100,
     bgX: 50,
     bgY: 50,
+    banner: '',
+    bannerZoom: 100,
+    bannerX: 50,
+    bannerY: 50,
     webhooks: [],
     createdAt: 0,
     messages: [],
@@ -52,6 +56,8 @@
   let replyTarget = null;
   let draftAvatar = '';
   let draftFrame = { zoom: 100, x: 50, y: 50 };
+  let draftBanner = '';
+  let draftBannerFrame = { zoom: 100, x: 50, y: 50 };
   let currentTab = 'chatroom';
   let nameTimer = null;
   let settingsNameTimer = null;
@@ -508,6 +514,10 @@
     state.bgZoom = profile.bgZoom || 100;
     state.bgX = profile.bgX == null ? 50 : profile.bgX;
     state.bgY = profile.bgY == null ? 50 : profile.bgY;
+    state.banner = profile.banner || '';
+    state.bannerZoom = profile.bannerZoom || 100;
+    state.bannerX = profile.bannerX == null ? 50 : profile.bannerX;
+    state.bannerY = profile.bannerY == null ? 50 : profile.bannerY;
     if (profile.createdAt) state.createdAt = profile.createdAt;
 
     applyTheme(state.theme, false);
@@ -791,6 +801,25 @@
 
   tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
   $('meBtn').addEventListener('click', () => activate('settings'));
+  $('meAvatar').addEventListener('click', (event) => {
+    event.stopPropagation();
+    openProfileCard({
+      uid: state.uid,
+      username: state.username,
+      displayName: state.displayName,
+      name: state.name,
+      avatar: state.avatar,
+      avatarZoom: state.avatarZoom,
+      avatarX: state.avatarX,
+      avatarY: state.avatarY,
+      bio: state.bio,
+      banner: state.banner,
+      bannerZoom: state.bannerZoom,
+      bannerX: state.bannerX,
+      bannerY: state.bannerY,
+      createdAt: state.createdAt,
+    });
+  });
 
   /* ───────────────────────────── members sidebar toggle ───────────────────────────── */
 
@@ -893,26 +922,12 @@
 
     const avatarWrap = document.createElement('div');
     avatarWrap.className = 'msg__avatar';
-    const av = document.createElement('div');
-    av.className = 'avatar avatar--md';
+    const av = document.createElement('button');
+    av.type = 'button';
+    av.className = 'avatar avatar--md avatar--btn';
+    av.title = 'View profile';
     paintAvatar(av, m.avatar, m.name, { zoom: m.avatarZoom, x: m.avatarX, y: m.avatarY });
-    avatarWrap.appendChild(av);
-
-    const body = document.createElement('div');
-    body.className = 'msg__body';
-
-    const head = document.createElement('div');
-    head.className = 'msg__head';
-
-    /* The handle is always @username. The display name (when the person set
-       one) sits next to it in a quieter weight — it replaces the old "(you)"
-       tag, which only ever appeared on your own rows. */
-    const name = document.createElement('button');
-    name.type = 'button';
-    name.className = 'msg__name';
-    name.textContent = '@' + (m.username || m.name || 'unknown');
-    name.title = 'View profile';
-    name.addEventListener('click', () => openProfileCard({
+    av.addEventListener('click', () => openProfileCard({
       uid: m.uid,
       username: m.username,
       displayName: m.name && m.name !== m.username ? m.name : '',
@@ -921,20 +936,61 @@
       avatarZoom: m.avatarZoom,
       avatarX: m.avatarX,
       avatarY: m.avatarY,
+      bio: m.bio,
+      banner: m.banner,
+      bannerZoom: m.bannerZoom,
+      bannerX: m.bannerX,
+      bannerY: m.bannerY,
     }));
+    avatarWrap.appendChild(av);
+
+    const body = document.createElement('div');
+    body.className = 'msg__body';
+
+    const head = document.createElement('div');
+    head.className = 'msg__head';
+
+    /* Display name (when the person set one) leads the row, then the
+       @handle, then the timestamp. Either name opens the mini profile. */
+    const displayName = m.name && m.name !== m.username ? m.name : '';
+
+    const openCard = () => openProfileCard({
+      uid: m.uid,
+      username: m.username,
+      displayName,
+      name: m.name,
+      avatar: m.avatar,
+      avatarZoom: m.avatarZoom,
+      avatarX: m.avatarX,
+      avatarY: m.avatarY,
+      bio: m.bio,
+      banner: m.banner,
+      bannerZoom: m.bannerZoom,
+      bannerX: m.bannerX,
+      bannerY: m.bannerY,
+    });
+
+    if (displayName) {
+      const dn = document.createElement('button');
+      dn.type = 'button';
+      dn.className = 'msg__display';
+      dn.textContent = displayName;
+      dn.title = 'View profile';
+      dn.addEventListener('click', openCard);
+      head.appendChild(dn);
+    }
+
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'msg__name';
+    name.textContent = '@' + (m.username || m.name || 'unknown');
+    name.title = 'View profile';
+    name.addEventListener('click', openCard);
+    head.appendChild(name);
 
     const time = document.createElement('span');
     time.className = 'msg__time';
     time.textContent = timeOf(m.at);
-    head.append(name);
-
-    const displayName = m.name && m.name !== m.username ? m.name : '';
-    if (displayName) {
-      const dn = document.createElement('span');
-      dn.className = 'msg__display';
-      dn.textContent = displayName;
-      head.appendChild(dn);
-    }
     head.appendChild(time);
     if (m.editedAt) {
       const edited = document.createElement('span');
@@ -1410,7 +1466,10 @@
     $('settingsBioCount').textContent = `${(state.bio || '').length} / 280`;
     draftAvatar = state.avatar;
     draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
+    draftBanner = state.banner || '';
+    draftBannerFrame = { zoom: state.bannerZoom, x: state.bannerX, y: state.bannerY };
     paintAvatar($('settingsAvatar'), draftAvatar, state.displayName || state.username, draftFrame);
+    syncBannerUI();
     syncAppearanceUI();
     settingsNameOk = true;
     settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
@@ -1527,6 +1586,10 @@
       avatarZoom: draftFrame.zoom,
       avatarX: draftFrame.x,
       avatarY: draftFrame.y,
+      banner: draftBanner,
+      bannerZoom: draftBannerFrame.zoom,
+      bannerX: draftBannerFrame.x,
+      bannerY: draftBannerFrame.y,
     });
     $('profileSaved').textContent = 'Saving…';
   });
@@ -1723,19 +1786,32 @@
     return state.online.find((u) => u.uid === uidValue) || null;
   }
 
-  function openProfileCard(person) {
-    if (!person) return;
-    const live = person.uid ? findMember(person.uid) : null;
-    const merged = { ...person, ...(live || {}) };
+  function paintBanner(wrap, banner, frame) {
+    if (!wrap) return;
+    const img = $('pcBannerImg');
+    if (!img) return;
+    if (banner) {
+      const f = frame || { zoom: 100, x: 50, y: 50 };
+      wrap.classList.add('has-img');
+      img.src = banner;
+      img.style.objectPosition = `${f.x == null ? 50 : f.x}% ${f.y == null ? 50 : f.y}%`;
+      img.style.transform = `scale(${(f.zoom || 100) / 100})`;
+    } else {
+      wrap.classList.remove('has-img');
+      img.removeAttribute('src');
+      img.style.transform = '';
+    }
+  }
+
+  function renderProfileCard(merged) {
     const username = merged.username || '';
     const display = merged.displayName || (merged.name && merged.name !== username ? merged.name : '');
-    const isSelf = merged.uid && merged.uid === state.uid;
-
-    profileCardUid = merged.uid || '';
+    const isSelf = Boolean(merged.uid) && merged.uid === state.uid;
 
     $('pcHandle').textContent = '@' + (username || 'unknown');
     $('pcDisplay').textContent = display || '';
     $('pcDisplay').hidden = !display;
+    $('pcHandle').classList.toggle('is-solo', !display);
 
     paintAvatar($('pcAvatar'), merged.avatar || '', display || username || '?', {
       zoom: merged.avatarZoom,
@@ -1743,11 +1819,18 @@
       y: merged.avatarY,
     });
 
+    const banner = (isSelf ? state.banner : merged.banner) || '';
+    paintBanner($('pcBanner'), banner, {
+      zoom: isSelf ? state.bannerZoom : merged.bannerZoom,
+      x: isSelf ? state.bannerX : merged.bannerX,
+      y: isSelf ? state.bannerY : merged.bannerY,
+    });
+
     const bio = (isSelf ? state.bio : merged.bio) || '';
     $('pcBio').textContent = bio || (isSelf ? 'No bio yet — add one in Settings.' : 'No bio set.');
     $('pcBio').classList.toggle('is-empty', !bio);
 
-    const online = Boolean(live);
+    const online = Boolean(merged.uid && findMember(merged.uid));
     const status = $('pcStatus');
     status.textContent = '';
     const dot = document.createElement('span');
@@ -1761,8 +1844,54 @@
     $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
 
     $('pcMention').hidden = !username || isSelf;
+    $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
+  }
+
+  function openProfileCard(person) {
+    if (!person) return;
+    const live = person.uid ? findMember(person.uid) : null;
+    const merged = { ...person, ...(live || {}) };
+    const isSelf = Boolean(merged.uid) && merged.uid === state.uid;
+
+    profileCardUid = merged.uid || '';
+    if (isSelf) {
+      merged.username = state.username || merged.username;
+      merged.displayName = state.displayName || merged.displayName;
+      merged.name = state.name;
+      merged.avatar = state.avatar;
+      merged.avatarZoom = state.avatarZoom;
+      merged.avatarX = state.avatarX;
+      merged.avatarY = state.avatarY;
+      merged.bio = state.bio;
+      merged.banner = state.banner;
+      merged.bannerZoom = state.bannerZoom;
+      merged.bannerX = state.bannerX;
+      merged.bannerY = state.bannerY;
+      merged.createdAt = state.createdAt || merged.createdAt;
+    }
+
+    renderProfileCard(merged);
     $('profileCard').hidden = false;
     requestAnimationFrame(() => $('profileCard').classList.add('is-open'));
+
+    /* Pull the current profile so bios and banners edited after a message was
+       sent still show on that message's card. */
+    if (!merged.uid) return;
+    const uidWanted = merged.uid;
+    fetch('/api/profile/' + encodeURIComponent(uidWanted), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((fresh) => {
+        if (!fresh || profileCardUid !== uidWanted) return;
+        if ($('profileCard').hidden) return;
+        const liveNow = findMember(uidWanted);
+        const combined = { ...merged, ...(liveNow || {}), ...fresh };
+        if (uidWanted === state.uid) {
+          combined.banner = state.banner || fresh.banner;
+          combined.bio = state.bio || fresh.bio;
+        }
+        renderProfileCard(combined);
+      })
+      .catch(() => {});
   }
 
   function closeProfileCard() {
@@ -2030,6 +2159,86 @@
     },
     { passive: false }
   );
+
+  /* ── profile banner ──────────────────────────────────────────────── */
+
+  function syncBannerUI() {
+    const thumb = $('bannerThumb');
+    if (!thumb) return;
+    if (draftBanner) {
+      thumb.classList.add('has-img');
+      thumb.style.backgroundImage = `url("${draftBanner}")`;
+      thumb.style.backgroundPosition = `${draftBannerFrame.x}% ${draftBannerFrame.y}%`;
+      thumb.style.backgroundSize = 'cover';
+      thumb.textContent = '';
+      $('bannerState').textContent = draftBannerFrame.zoom > 100 ? `Set \u00b7 ${Math.round(draftBannerFrame.zoom)}%` : 'Set';
+      $('adjustBanner').disabled = false;
+      $('clearBanner').disabled = false;
+    } else {
+      thumb.classList.remove('has-img');
+      thumb.style.backgroundImage = '';
+      thumb.textContent = 'No banner';
+      $('bannerState').textContent = 'None';
+      $('adjustBanner').disabled = true;
+      $('clearBanner').disabled = true;
+    }
+  }
+
+  $('pickBanner').addEventListener('click', () => $('bannerFile').click());
+
+  $('bannerFile').addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const data = await prepareUpload(file, 2000, false, 8 * 1024 * 1024);
+      openEditor({
+        src: data,
+        wide: true,
+        title: 'Scale your profile banner',
+        zoom: 100,
+        x: 50,
+        y: 50,
+        onApply(frame) {
+          draftBanner = data;
+          draftBannerFrame = frame;
+          syncBannerUI();
+          $('profileSaved').textContent = 'Unsaved';
+          toast('Banner ready \u2014 save to apply.');
+        },
+      });
+    } catch (err) {
+      toast(err.message || 'Could not read that image.', 'error');
+    }
+  });
+
+  $('adjustBanner').addEventListener('click', () => {
+    if (!draftBanner) {
+      toast('Upload a banner first.', 'error');
+      return;
+    }
+    openEditor({
+      src: draftBanner,
+      wide: true,
+      title: 'Adjust profile banner',
+      zoom: draftBannerFrame.zoom,
+      x: draftBannerFrame.x,
+      y: draftBannerFrame.y,
+      onApply(frame) {
+        draftBannerFrame = frame;
+        syncBannerUI();
+        $('profileSaved').textContent = 'Unsaved';
+      },
+    });
+  });
+
+  $('clearBanner').addEventListener('click', () => {
+    draftBanner = '';
+    draftBannerFrame = { zoom: 100, x: 50, y: 50 };
+    syncBannerUI();
+    $('profileSaved').textContent = 'Unsaved';
+    toast('Banner cleared \u2014 save to apply.');
+  });
 
   /* ── avatar adjust buttons ──────────────────────────────────────────── */
 
