@@ -19,8 +19,9 @@ const LIMITS = {
   text: 2000,
   doxTitle: 80,
   doxBody: 6000,
-  avatar: 900 * 1024,
-  media: 1200 * 1024,
+  avatar: 25 * 1024 * 1024,
+  media: 25 * 1024 * 1024,
+  reply: 160,
   messages: 400,
   doxes: 250,
 };
@@ -125,9 +126,9 @@ const server = http.createServer();
 const app = express();
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '3mb' }));
+app.use(express.json({ limit: '40mb' }));
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 3 * 1024 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 40 * 1024 * 1024 });
 
 /** ws -> { uid, account, joinedAt, hits: [] } */
 const sockets = new Map();
@@ -388,6 +389,21 @@ wss.on('connection', (ws) => {
       const text = clean(msg.text, LIMITS.text);
       const media = isDataImage(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
       if (!text && !media) return;
+
+      /* optional reply — snapshot the quoted line so it survives edits */
+      let reply = null;
+      if (typeof msg.replyTo === 'string' && msg.replyTo) {
+        const target = state.messages.find((m) => m.id === msg.replyTo);
+        if (target && !target.deleted) {
+          reply = {
+            id: target.id,
+            uid: target.uid,
+            name: target.name,
+            text: (target.text || (target.media ? 'Image' : '')).slice(0, LIMITS.reply),
+          };
+        }
+      }
+
       const entry = {
         id: uid(),
         uid: account.uid,
@@ -396,6 +412,7 @@ wss.on('connection', (ws) => {
         avatar: account.avatar || '',
         text,
         media,
+        reply,
         at: Date.now(),
         editedAt: 0,
         deleted: false,

@@ -39,6 +39,7 @@
   let retry = 0;
   let reconnectTimer = null;
   let pendingMedia = '';
+  let replyTarget = null;
   let draftAvatar = '';
   let currentTab = 'chatroom';
   let nameTimer = null;
@@ -190,6 +191,37 @@
 
     if (out.length > maxBytes) throw new Error('Image is too large even after compression.');
     return out;
+  }
+
+  const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+  function readDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read that file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* Animated GIFs must bypass the canvas pipeline — drawing them to a canvas
+     flattens the animation into a single frame. We pass the original bytes
+     through untouched so the motion survives. */
+  function isAnimatedGif(file) {
+    return file.type === 'image/gif';
+  }
+
+  async function prepareUpload(file, maxSize, square, maxBytes) {
+    if (isAnimatedGif(file)) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        throw new Error('That GIF is larger than 25 MB.');
+      }
+      return readDataUrl(file);
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new Error('That image is larger than 25 MB.');
+    }
+    return prepareImage(file, maxSize, square, maxBytes);
   }
 
   /* ─────────────────────────── connection ────────────────────────────── */
@@ -528,7 +560,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      draftAvatar = await prepareImage(file, 512, true, 700 * 1024);
+      draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
       paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value);
       toast('Image ready.');
     } catch (err) {
@@ -717,7 +749,22 @@
       text.textContent = m.text;
     }
 
-    body.append(head, text);
+    if (m.reply && !m.deleted) {
+      const quote = document.createElement('button');
+      quote.type = 'button';
+      quote.className = 'msg__reply';
+      const qName = document.createElement('span');
+      qName.className = 'msg__reply-name';
+      qName.textContent = m.reply.name || 'Unknown';
+      const qText = document.createElement('span');
+      qText.className = 'msg__reply-text';
+      qText.textContent = m.reply.text || 'Message';
+      quote.append(qName, qText);
+      quote.addEventListener('click', () => jumpToMessage(m.reply.id));
+      body.append(head, quote, text);
+    } else {
+      body.append(head, text);
+    }
 
     if (m.media && !m.deleted) {
       const img = document.createElement('img');
@@ -729,10 +776,13 @@
       body.appendChild(img);
     }
 
-    if (m.uid === state.uid && !m.deleted) {
+    if (!m.deleted) {
       const actions = document.createElement('div');
       actions.className = 'msg__actions';
       actions.append(
+        actionButton('reply', 'Reply to message', '<path d="M6 3L2 7l4 4M2 7h7a5 5 0 015 5v1"/>', () => startReply(m))
+      );
+      if (m.uid === state.uid) actions.append(
         actionButton('edit', 'Edit message', '<path d="M9.5 2.5l4 4L5 15H1v-4z"/>', () => startEdit(row, m)),
         actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', async () => {
           const ok = await confirmDialog({
@@ -845,14 +895,47 @@
 
   $('sendBtn').addEventListener('click', submitMessage);
 
+  const replyBar = $('replyBar');
+
+  function startReply(m) {
+    replyTarget = { id: m.id, name: m.name, text: (m.text || (m.media ? 'Image' : '')).slice(0, 160) };
+    $('replyName').textContent = m.name;
+    $('replyText').textContent = replyTarget.text || 'Image';
+    replyBar.hidden = false;
+    input.focus();
+  }
+
+  function clearReply() {
+    replyTarget = null;
+    replyBar.hidden = true;
+    $('replyName').textContent = '';
+    $('replyText').textContent = '';
+  }
+
+  $('replyClear').addEventListener('click', clearReply);
+
+  function jumpToMessage(id) {
+    const target = messagesEl.querySelector(`[data-id="${id}"]`);
+    if (!target) {
+      toast('That message is no longer here.');
+      return;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('msg--flash');
+    void target.offsetWidth;
+    target.classList.add('msg--flash');
+    setTimeout(() => target.classList.remove('msg--flash'), 1400);
+  }
+
   function submitMessage() {
     const text = input.value.trim();
     if (!text && !pendingMedia) return;
-    if (!send({ t: 'msg', text, media: pendingMedia })) return;
+    if (!send({ t: 'msg', text, media: pendingMedia, replyTo: replyTarget ? replyTarget.id : '' })) return;
     input.value = '';
     pendingMedia = '';
     preview.hidden = true;
     previewImg.removeAttribute('src');
+    clearReply();
     resizeInput();
     $('composerCount').textContent = '0 / 2000';
   }
@@ -864,7 +947,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      pendingMedia = await prepareImage(file, 1200, false, 1100 * 1024);
+      pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
       previewImg.src = pendingMedia;
       preview.hidden = false;
       toast('Image attached.');
@@ -1132,7 +1215,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      draftAvatar = await prepareImage(file, 512, true, 700 * 1024);
+      draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
       paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value);
       $('profileSaved').textContent = 'Unsaved';
     } catch (err) {

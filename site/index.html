@@ -113,7 +113,7 @@
                 <button type="button" class="btn btn--ghost" id="pickAvatar">Upload image</button>
                 <button type="button" class="btn btn--quiet" id="clearAvatar">Remove</button>
               </div>
-              <p class="hint">Square images work best. Resized to 512 px automatically.</p>
+              <p class="hint">PNG, JPG, WEBP or GIF up to 25 MB. Animated GIFs keep playing.</p>
             </div>
             <input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
           </div>
@@ -268,6 +268,18 @@
           <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
 
           <div class="composer" id="composer">
+            <div class="composer__reply" id="replyBar" hidden>
+              <span class="composer__reply-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16"><path d="M6 3L2 7l4 4M2 7h7a5 5 0 015 5v1"/></svg>
+              </span>
+              <span class="composer__reply-body">
+                <span class="composer__reply-name" id="replyName"></span>
+                <span class="composer__reply-text" id="replyText"></span>
+              </span>
+              <button type="button" class="composer__preview-x" id="replyClear" aria-label="Cancel reply">
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+              </button>
+            </div>
             <div class="composer__preview" id="mediaPreview" hidden>
               <img id="mediaPreviewImg" alt="Attachment preview" />
               <button type="button" class="composer__preview-x" id="mediaClear" aria-label="Remove attachment">
@@ -407,7 +419,7 @@
                   <button type="button" class="btn btn--ghost" id="pickAvatar2">Upload image</button>
                   <button type="button" class="btn btn--quiet" id="clearAvatar2">Remove</button>
                 </div>
-                <p class="hint">PNG, JPG, WEBP or GIF. Cropped square and resized to 512 px.</p>
+                <p class="hint">PNG, JPG, WEBP or GIF up to 25 MB. Animated GIFs keep playing.</p>
               </div>
               <input type="file" id="avatarFile2" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
             </div>
