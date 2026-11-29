@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const storage = require('./storage');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -32,32 +33,10 @@ const TOMBSTONE_MS = 2 * 60 * 1000;
 
 let state = { messages: [], doxes: [], accounts: {}, sessions: {} };
 
-try {
-  if (fs.existsSync(STATE_FILE)) {
-    const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    if (raw && typeof raw === 'object') {
-      state.messages = Array.isArray(raw.messages) ? raw.messages : [];
-      state.doxes = Array.isArray(raw.doxes) ? raw.doxes : [];
-      state.accounts = raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
-      state.sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {};
-    }
-  }
-} catch (err) {
-  console.error('state load failed:', err.message);
-}
-
-let saveTimer = null;
+/* Everything is mirrored to durable storage (a private GitHub repo) because
+   Render's free tier wipes the local disk on every deploy and restart. */
 function persist() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(STATE_FILE, JSON.stringify(state));
-    } catch (err) {
-      console.error('state save failed:', err.message);
-    }
-  }, 800);
+  storage.save(() => state);
 }
 
 /* ------------------------------------------------------------- helpers -- */
@@ -102,7 +81,7 @@ function publicProfile(account) {
     username: account.username,
     displayName: account.displayName || '',
     name: account.displayName || account.username,
-    avatar: account.avatar || '',
+    avatar: storage.present(account.avatar || ''),
   };
 }
 
@@ -146,7 +125,7 @@ function online() {
         username: acc.username,
         displayName: acc.displayName || '',
         name: acc.displayName || acc.username,
-        avatar: acc.avatar || '',
+        avatar: storage.present(acc.avatar || ''),
         joinedAt: meta.joinedAt,
         connections: 1,
       });
@@ -178,11 +157,19 @@ function broadcast(payload, skip) {
   }
 }
 
+function presentMessage(entry) {
+  return { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+}
+
+function presentDox(entry) {
+  return { ...entry, avatar: storage.present(entry.avatar || '') };
+}
+
 function snapshot() {
   return {
     t: 'state',
-    messages: state.messages.slice(-LIMITS.messages),
-    doxes: state.doxes.slice(-LIMITS.doxes),
+    messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
+    doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     limits: LIMITS,
   };
@@ -198,7 +185,9 @@ function rateLimited(meta) {
 
 /* --------------------------------------------------------------- routes -- */
 
-app.get('/healthz', (_req, res) => res.json({ ok: true, clients: sockets.size }));
+app.get('/healthz', (_req, res) =>
+  res.json({ ok: true, clients: sockets.size, durable: storage.enabled, store: storage.enabled ? storage.repo : '' })
+);
 
 app.post('/api/username-check', (req, res) => {
   const username = clean(req.body && req.body.username, LIMITS.username);
@@ -212,12 +201,13 @@ app.post('/api/username-check', (req, res) => {
   res.json({ available: !taken, reason: taken ? 'That username is already taken.' : '' });
 });
 
-app.post('/api/register', (req, res) => {
+app.post('/api/register', async (req, res) => {
   const body = req.body || {};
   const username = clean(body.username, LIMITS.username);
   const password = typeof body.password === 'string' ? body.password : '';
   const displayName = clean(body.displayName, LIMITS.display);
-  const avatar = isDataImage(body.avatar) && body.avatar.length <= LIMITS.avatar ? body.avatar : '';
+  let avatar = isDataImage(body.avatar) && body.avatar.length <= LIMITS.avatar ? body.avatar : '';
+  if (avatar) avatar = await storage.ingest(avatar);
 
   if (!USERNAME_RE.test(username)) {
     return res.status(400).json({ error: 'Username must be 2–15 characters, letters, numbers, dot, dash or underscore.' });
@@ -282,6 +272,19 @@ app.get('/api/me', (req, res) => {
   res.json({ profile: publicProfile(account) });
 });
 
+app.get('/blob/:id', async (req, res) => {
+  try {
+    const buffer = await storage.readBlob(req.params.id);
+    if (!buffer) return res.status(404).end();
+    res.setHeader('Content-Type', 'image/*');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buffer);
+  } catch (err) {
+    console.error('blob route failed:', err.message);
+    res.status(500).end();
+  }
+});
+
 app.use(express.static(path.join(ROOT, 'site'), { extensions: ['html'], maxAge: '1h' }));
 
 /* ---------------------------------------------------------------- socket -- */
@@ -290,7 +293,7 @@ wss.on('connection', (ws) => {
   const meta = { uid: null, account: null, joinedAt: Date.now(), hits: [] };
   sockets.set(ws, meta);
 
-  ws.on('message', (buffer) => {
+  ws.on('message', async (buffer) => {
     let msg;
     try {
       msg = JSON.parse(buffer.toString());
@@ -347,8 +350,11 @@ wss.on('connection', (ws) => {
 
       account.username = username;
       account.displayName = displayName;
-      if (isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar) account.avatar = msg.avatar;
-      else if (msg.avatar === '') account.avatar = '';
+      if (isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar) {
+        account.avatar = await storage.ingest(msg.avatar);
+      } else if (msg.avatar === '') {
+        account.avatar = '';
+      }
 
       state.accounts[usernameKey(username)] = account;
       persist();
@@ -387,7 +393,8 @@ wss.on('connection', (ws) => {
     /* ---- chat ---- */
     if (msg.t === 'msg') {
       const text = clean(msg.text, LIMITS.text);
-      const media = isDataImage(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
+      let media = isDataImage(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
+      if (media) media = await storage.ingest(media);
       if (!text && !media) return;
 
       /* optional reply — snapshot the quoted line so it survives edits */
@@ -421,7 +428,7 @@ wss.on('connection', (ws) => {
       state.messages.push(entry);
       if (state.messages.length > LIMITS.messages) state.messages = state.messages.slice(-LIMITS.messages);
       persist();
-      broadcast({ t: 'msg', message: entry });
+      broadcast({ t: 'msg', message: presentMessage(entry) });
       return;
     }
 
@@ -470,7 +477,7 @@ wss.on('connection', (ws) => {
       state.doxes.push(entry);
       if (state.doxes.length > LIMITS.doxes) state.doxes = state.doxes.slice(-LIMITS.doxes);
       persist();
-      broadcast({ t: 'dox', entry });
+      broadcast({ t: 'dox', entry: presentDox(entry) });
       return;
     }
 
@@ -519,4 +526,57 @@ setInterval(() => {
 }, 25000);
 
 server.on('request', app);
-server.listen(PORT, () => console.log(`crossroads listening on ${PORT}`));
+
+/* ---------------------------------------------------------------- boot -- */
+
+async function migrateInlineImages() {
+  let changed = false;
+  for (const account of Object.values(state.accounts)) {
+    if (account.avatar && account.avatar.startsWith('data:')) {
+      account.avatar = await storage.ingest(account.avatar);
+      changed = true;
+    }
+  }
+  for (const entry of [...state.messages, ...state.doxes]) {
+    if (entry.avatar && entry.avatar.startsWith('data:')) {
+      entry.avatar = await storage.ingest(entry.avatar);
+      changed = true;
+    }
+    if (entry.media && entry.media.startsWith('data:')) {
+      entry.media = await storage.ingest(entry.media);
+      changed = true;
+    }
+  }
+  if (changed) {
+    persist();
+    console.log('migrated inline images into blob storage');
+  }
+}
+
+async function boot() {
+  await storage.ensureRepo();
+  state = await storage.load();
+  server.listen(PORT, () => {
+    console.log(`crossroads listening on ${PORT}`);
+    console.log(`durable storage: ${storage.enabled ? storage.repo : 'local disk only'}`);
+  });
+  migrateInlineImages().catch((err) => console.error('migration failed:', err.message));
+}
+
+async function shutdown(signal) {
+  console.log(`${signal} received, flushing state`);
+  try {
+    await storage.flush(() => state);
+  } catch (err) {
+    console.error('flush failed:', err.message);
+  }
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+boot().catch((err) => {
+  console.error('boot failed:', err);
+  process.exit(1);
+});
