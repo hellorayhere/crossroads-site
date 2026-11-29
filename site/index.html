@@ -9,9 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=6.2.0" />
-<link rel="stylesheet" href="v6.css?v=6.2.0" />
-<link rel="stylesheet" href="v6.2.css?v=6.2.0" />
+<link rel="stylesheet" href="styles.css?v=6.3.0" />
+<link rel="stylesheet" href="v6.css?v=6.3.0" />
+<link rel="stylesheet" href="v6.2.css?v=6.3.0" />
+<link rel="stylesheet" href="v6.3.css?v=6.3.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -82,7 +83,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 6.2.0</span>
+      <span class="auth__foot-item">Build 6.3.0</span>
     </div>
   </div>
 
@@ -310,7 +311,7 @@
               <span id="composerHint">Enter to send · Shift + Enter for a new line</span>
               <span id="composerCount">0 / 2000</span>
             </div>
-            <input type="file" id="mediaFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            <input type="file" id="mediaFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/ogg" hidden />
           </div>
         </div>
       </div>
@@ -481,6 +482,13 @@
               <span class="label-meta" id="settingsDisplayCount">0 / 24</span>
             </div>
             <input class="input" id="settingsDisplay" type="text" maxlength="24" spellcheck="false" autocomplete="nickname" placeholder="Leave blank to use your username" />
+
+            <div class="label-row">
+              <label for="settingsBio">Bio <span class="opt">optional</span></label>
+              <span class="label-meta" id="settingsBioCount">0 / 280</span>
+            </div>
+            <textarea class="input input--area" id="settingsBio" maxlength="280" rows="3" spellcheck="false" placeholder="Anything you want on your card — links, notes, a line about yourself."></textarea>
+            <p class="hint">Shown on your profile card when someone taps your name.</p>
 
             <div class="card__actions">
               <button type="submit" class="btn btn--solid" id="profileSave">Save changes</button>
@@ -671,8 +679,36 @@
   </div>
 </div>
 
+<!-- ══════════════════════════════ MINI PROFILE ══════════════════════════════ -->
+<div class="profilecard" id="profileCard" hidden>
+  <div class="profilecard__scrim" id="profileCardScrim"></div>
+  <div class="profilecard__card" role="dialog" aria-modal="true" aria-labelledby="pcHandle">
+    <button type="button" class="profilecard__close" id="profileCardClose" aria-label="Close profile">
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>
+    </button>
+    <div class="profilecard__banner" id="pcBanner" aria-hidden="true"></div>
+    <div class="profilecard__top">
+      <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
+      <div class="profilecard__ident">
+        <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
+        <p class="profilecard__display" id="pcDisplay"></p>
+      </div>
+    </div>
+    <p class="profilecard__bio" id="pcBio"></p>
+    <div class="profilecard__meta">
+      <span class="profilecard__chip" id="pcStatus"><span class="dot"></span>Offline</span>
+      <span class="profilecard__chip" id="pcJoined">—</span>
+      <span class="profilecard__chip profilecard__chip--mono" id="pcUid">—</span>
+    </div>
+    <div class="profilecard__actions">
+      <button type="button" class="btn btn--quiet btn--sm" id="pcCopy">Copy @handle</button>
+      <button type="button" class="btn btn--quiet btn--sm" id="pcMention" hidden>Mention</button>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=6.2.0"></script>
+<script src="app.js?v=6.3.0"></script>
 </body>
 </html>

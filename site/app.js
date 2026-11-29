@@ -20,6 +20,7 @@
     username: '',
     displayName: '',
     name: '',
+    bio: '',
     avatar: '',
     avatarZoom: 100,
     avatarX: 50,
@@ -497,6 +498,7 @@
     state.username = profile.username || state.username;
     state.displayName = profile.displayName || '';
     state.name = profile.name || state.displayName || state.username;
+    state.bio = profile.bio || '';
     state.avatar = profile.avatar || '';
     state.avatarZoom = profile.avatarZoom || 100;
     state.avatarX = profile.avatarX == null ? 50 : profile.avatarX;
@@ -656,10 +658,21 @@
     event.target.value = '';
     if (!file) return;
     try {
-      draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
-      draftFrame = { zoom: 100, x: 50, y: 50 };
-      paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value, draftFrame);
-      toast('Image ready.');
+      const src = await prepareUpload(file, 720, false, 900 * 1024);
+      /* Frame first, upload second. Nothing is committed until Apply. */
+      openEditor({
+        src,
+        title: 'Scale your profile picture',
+        zoom: 100,
+        x: 50,
+        y: 50,
+        onApply(frame) {
+          draftAvatar = src;
+          draftFrame = frame;
+          paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value, draftFrame);
+          toast('Profile picture ready.');
+        },
+      });
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
     }
@@ -890,13 +903,39 @@
 
     const head = document.createElement('div');
     head.className = 'msg__head';
-    const name = document.createElement('span');
+
+    /* The handle is always @username. The display name (when the person set
+       one) sits next to it in a quieter weight — it replaces the old "(you)"
+       tag, which only ever appeared on your own rows. */
+    const name = document.createElement('button');
+    name.type = 'button';
     name.className = 'msg__name';
-    name.textContent = m.uid === state.uid ? `${m.name} (you)` : m.name;
+    name.textContent = '@' + (m.username || m.name || 'unknown');
+    name.title = 'View profile';
+    name.addEventListener('click', () => openProfileCard({
+      uid: m.uid,
+      username: m.username,
+      displayName: m.name && m.name !== m.username ? m.name : '',
+      name: m.name,
+      avatar: m.avatar,
+      avatarZoom: m.avatarZoom,
+      avatarX: m.avatarX,
+      avatarY: m.avatarY,
+    }));
+
     const time = document.createElement('span');
     time.className = 'msg__time';
     time.textContent = timeOf(m.at);
-    head.append(name, time);
+    head.append(name);
+
+    const displayName = m.name && m.name !== m.username ? m.name : '';
+    if (displayName) {
+      const dn = document.createElement('span');
+      dn.className = 'msg__display';
+      dn.textContent = displayName;
+      head.appendChild(dn);
+    }
+    head.appendChild(time);
     if (m.editedAt) {
       const edited = document.createElement('span');
       edited.className = 'msg__edited';
@@ -913,7 +952,7 @@
       note.textContent = 'Removing shortly';
       text.appendChild(note);
     } else {
-      text.textContent = m.text;
+      appendLinkified(text, m.text);
     }
 
     if (m.reply && !m.deleted) {
@@ -934,13 +973,27 @@
     }
 
     if (m.media && !m.deleted) {
-      const img = document.createElement('img');
-      img.className = 'msg__media';
-      img.src = m.media;
-      img.alt = 'Attachment from ' + m.name;
-      img.loading = 'lazy';
-      img.addEventListener('click', () => openLightbox(m.media));
-      body.appendChild(img);
+      /* Stored media comes back as a `/blob/...` URL, so the explicit kind
+       * recorded at send time is the reliable signal; fall back to sniffing. */
+      const isVideo = m.mediaKind === 'video' || /^data:video\//i.test(m.media);
+      if (isVideo) {
+        const video = document.createElement('video');
+        video.className = 'msg__video';
+        video.src = m.media;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.setAttribute('aria-label', 'Video from ' + (m.name || 'a member'));
+        body.appendChild(video);
+      } else {
+        const img = document.createElement('img');
+        img.className = 'msg__media';
+        img.src = m.media;
+        img.alt = 'Attachment from ' + m.name;
+        img.loading = 'lazy';
+        img.addEventListener('click', () => openLightbox(m.media));
+        body.appendChild(img);
+      }
     }
 
     if (!m.deleted) {
@@ -1102,6 +1155,7 @@
     pendingMedia = '';
     preview.hidden = true;
     previewImg.removeAttribute('src');
+    preview.classList.remove('is-video');
     clearReply();
     resizeInput();
     $('composerCount').textContent = '0 / 2000';
@@ -1114,12 +1168,27 @@
     event.target.value = '';
     if (!file) return;
     try {
-      pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
-      previewImg.src = pendingMedia;
+      if (file.type.startsWith('video/')) {
+        /* Videos go through untouched — re-encoding in the browser would
+           either fail or destroy the clip. The server caps them at 25 MB. */
+        if (file.size > MAX_UPLOAD_BYTES) throw new Error('That video is larger than 25 MB.');
+        pendingMedia = await readDataUrl(file);
+        previewImg.removeAttribute('src');
+        previewImg.hidden = true;
+        preview.dataset.kind = 'video';
+        preview.classList.add('is-video');
+        toast('Video attached.');
+      } else {
+        pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
+        previewImg.hidden = false;
+        previewImg.src = pendingMedia;
+        preview.dataset.kind = 'image';
+        preview.classList.remove('is-video');
+        toast('Image attached.');
+      }
       preview.hidden = false;
-      toast('Image attached.');
     } catch (err) {
-      toast(err.message || 'Could not read that image.', 'error');
+      toast(err.message || 'Could not read that file.', 'error');
     }
   });
 
@@ -1127,6 +1196,7 @@
     pendingMedia = '';
     preview.hidden = true;
     previewImg.removeAttribute('src');
+    preview.classList.remove('is-video');
   });
 
   /* ────────────────────────── people / members ───────────────────────── */
@@ -1146,6 +1216,7 @@
       const dot = document.createElement('span');
       dot.className = 'person__dot';
       li.append(av, name, dot);
+      li.addEventListener('click', () => openProfileCard(u));
       list.appendChild(li);
     });
     $('onlineCount').textContent = String(state.online.length);
@@ -1171,14 +1242,21 @@
       info.className = 'member__info';
       const name = document.createElement('div');
       name.className = 'member__name';
-      name.textContent = u.name + (u.uid === state.uid ? ' (you)' : '');
+      name.textContent = u.name;
       const meta = document.createElement('div');
       meta.className = 'member__meta';
       meta.textContent = '@' + u.username;
+      if (u.uid === state.uid) {
+        const you = document.createElement('span');
+        you.className = 'member__you';
+        you.textContent = 'you';
+        meta.appendChild(you);
+      }
       info.append(name, meta);
       const dot = document.createElement('span');
       dot.className = 'person__dot';
       card.append(av, info, dot);
+      card.addEventListener('click', () => openProfileCard(u));
       list.appendChild(card);
     });
 
@@ -1225,11 +1303,21 @@
       paintAvatar(av, d.avatar, d.name, { zoom: d.avatarZoom, x: d.avatarX, y: d.avatarY });
       const name = document.createElement('span');
       name.className = 'dox__name';
-      name.textContent = d.name;
+      name.textContent = d.username ? '@' + d.username : d.name;
       const time = document.createElement('span');
       time.className = 'dox__time';
       time.textContent = `${dateOf(d.at)} · ${timeOf(d.at)}`;
       by.append(av, name, time);
+      by.addEventListener('click', () => openProfileCard({
+        uid: d.uid,
+        username: d.username,
+        displayName: d.name && d.name !== d.username ? d.name : '',
+        name: d.name,
+        avatar: d.avatar,
+        avatarZoom: d.avatarZoom,
+        avatarX: d.avatarX,
+        avatarY: d.avatarY,
+      }));
 
       const id = document.createElement('span');
       id.className = 'dox__id';
@@ -1310,13 +1398,16 @@
 
   const settingsName = $('settingsName');
   const settingsDisplay = $('settingsDisplay');
+  const settingsBio = $('settingsBio');
   const settingsNameState = $('settingsNameState');
 
   function fillSettings() {
     settingsName.value = state.username;
     settingsDisplay.value = state.displayName;
+    settingsBio.value = state.bio || '';
     $('settingsCount').textContent = `${state.username.length} / 15`;
     $('settingsDisplayCount').textContent = `${state.displayName.length} / 24`;
+    $('settingsBioCount').textContent = `${(state.bio || '').length} / 280`;
     draftAvatar = state.avatar;
     draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
     paintAvatar($('settingsAvatar'), draftAvatar, state.displayName || state.username, draftFrame);
@@ -1378,15 +1469,32 @@
     $('profileSaved').textContent = 'Unsaved';
   });
 
+  settingsBio.addEventListener('input', () => {
+    $('settingsBioCount').textContent = `${settingsBio.value.length} / 280`;
+    $('profileSaved').textContent = 'Unsaved';
+  });
+
   $('pickAvatar2').addEventListener('click', () => $('avatarFile2').click());
   $('avatarFile2').addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
     event.target.value = '';
     if (!file) return;
     try {
-      draftAvatar = await prepareUpload(file, 512, true, 700 * 1024);
-      paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
-      $('profileSaved').textContent = 'Unsaved';
+      const src = await prepareUpload(file, 720, false, 900 * 1024);
+      openEditor({
+        src,
+        title: 'Scale your profile picture',
+        zoom: 100,
+        x: 50,
+        y: 50,
+        onApply(frame) {
+          draftAvatar = src;
+          draftFrame = frame;
+          paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
+          $('profileSaved').textContent = 'Unsaved';
+          toast('Profile picture ready — save to apply.');
+        },
+      });
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
     }
@@ -1414,6 +1522,7 @@
       t: 'profile',
       username,
       displayName: settingsDisplay.value.trim(),
+      bio: settingsBio.value,
       avatar: draftAvatar,
       avatarZoom: draftFrame.zoom,
       avatarX: draftFrame.x,
@@ -1567,6 +1676,133 @@
     $('lightboxImg').removeAttribute('src');
   }
 
+  /* ─────────────────────────── linkify + mini profile ─────────────────────────── */
+
+  /* Turn bare URLs inside a message into real anchors without ever touching
+     innerHTML, so message text can't inject markup. */
+  const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+
+  function trimUrl(url) {
+    let out = url;
+    let tail = '';
+    while (out.length && /[.,!?;:)\]}'"]$/.test(out)) {
+      tail = out.slice(-1) + tail;
+      out = out.slice(0, -1);
+    }
+    return [out, tail];
+  }
+
+  function appendLinkified(target, value) {
+    const text = String(value == null ? '' : value);
+    if (!text) return;
+    let last = 0;
+    URL_RE.lastIndex = 0;
+    let match;
+    while ((match = URL_RE.exec(text))) {
+      const [url, tail] = trimUrl(match[0]);
+      if (!url) continue;
+      if (match.index > last) {
+        target.appendChild(document.createTextNode(text.slice(last, match.index)));
+      }
+      const a = document.createElement('a');
+      a.className = 'msg__link';
+      a.href = /^www\./i.test(url) ? 'https://' + url : url;
+      a.textContent = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer nofollow';
+      target.appendChild(a);
+      if (tail) target.appendChild(document.createTextNode(tail));
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) target.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  let profileCardUid = '';
+
+  function findMember(uidValue) {
+    return state.online.find((u) => u.uid === uidValue) || null;
+  }
+
+  function openProfileCard(person) {
+    if (!person) return;
+    const live = person.uid ? findMember(person.uid) : null;
+    const merged = { ...person, ...(live || {}) };
+    const username = merged.username || '';
+    const display = merged.displayName || (merged.name && merged.name !== username ? merged.name : '');
+    const isSelf = merged.uid && merged.uid === state.uid;
+
+    profileCardUid = merged.uid || '';
+
+    $('pcHandle').textContent = '@' + (username || 'unknown');
+    $('pcDisplay').textContent = display || '';
+    $('pcDisplay').hidden = !display;
+
+    paintAvatar($('pcAvatar'), merged.avatar || '', display || username || '?', {
+      zoom: merged.avatarZoom,
+      x: merged.avatarX,
+      y: merged.avatarY,
+    });
+
+    const bio = (isSelf ? state.bio : merged.bio) || '';
+    $('pcBio').textContent = bio || (isSelf ? 'No bio yet — add one in Settings.' : 'No bio set.');
+    $('pcBio').classList.toggle('is-empty', !bio);
+
+    const online = Boolean(live);
+    const status = $('pcStatus');
+    status.textContent = '';
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (online ? '' : ' dot--soft');
+    status.appendChild(dot);
+    status.appendChild(document.createTextNode(online ? 'Online now' : 'Offline'));
+    status.classList.toggle('is-online', online);
+
+    const joined = merged.createdAt || (isSelf ? state.createdAt : 0);
+    $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
+    $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
+
+    $('pcMention').hidden = !username || isSelf;
+    $('profileCard').hidden = false;
+    requestAnimationFrame(() => $('profileCard').classList.add('is-open'));
+  }
+
+  function closeProfileCard() {
+    const card = $('profileCard');
+    if (!card || card.hidden) return;
+    card.classList.remove('is-open');
+    setTimeout(() => {
+      if (!card.classList.contains('is-open')) card.hidden = true;
+    }, 180);
+    profileCardUid = '';
+  }
+
+  $('profileCardClose').addEventListener('click', closeProfileCard);
+  $('profileCardScrim').addEventListener('click', closeProfileCard);
+
+  $('pcCopy').addEventListener('click', async () => {
+    const handle = $('pcHandle').textContent || '';
+    try {
+      await navigator.clipboard.writeText(handle);
+      toast('Copied ' + handle);
+    } catch (_) {
+      toast('Could not copy the handle.', 'error');
+    }
+  });
+
+  $('pcMention').addEventListener('click', () => {
+    const handle = $('pcHandle').textContent || '';
+    if (!handle) return;
+    closeProfileCard();
+    activate('chatroom');
+    const start = input.value.slice(0, input.selectionStart || input.value.length);
+    const end = input.value.slice(input.selectionStart || input.value.length);
+    const glue = !start || /\s$/.test(start) ? '' : ' ';
+    input.value = start + glue + handle + ' ' + end;
+    input.focus();
+    input.selectionStart = input.selectionEnd = input.value.length;
+    resizeInput();
+    $('composerCount').textContent = `${input.value.length} / 2000`;
+  });
+
   $('lightboxClose').addEventListener('click', closeLightbox);
   $('lightbox').addEventListener('click', (event) => {
     if (event.target === $('lightbox')) closeLightbox();
@@ -1575,6 +1811,7 @@
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!$('lightbox').hidden) closeLightbox();
+    if (!$('profileCard').hidden) closeProfileCard();
     if (!$('modal').hidden) closeModal(false);
   });
 
@@ -1840,14 +2077,24 @@
     if (!file) return;
     try {
       const data = await prepareUpload(file, 2560, false, 14 * 1024 * 1024);
-      state.background = data;
-      state.bgZoom = 100;
-      state.bgX = 50;
-      state.bgY = 50;
-      applyBackground(state.background, { zoom: 100, x: 50, y: 50 });
-      syncBackgroundUI();
-      pushAppearance(true);
-      toast('Background updated.');
+      openEditor({
+        src: data,
+        wide: true,
+        title: 'Scale your website background',
+        zoom: 100,
+        x: 50,
+        y: 50,
+        onApply(frame) {
+          state.background = data;
+          state.bgZoom = frame.zoom;
+          state.bgX = frame.x;
+          state.bgY = frame.y;
+          applyBackground(state.background, frame);
+          syncBackgroundUI();
+          pushAppearance(true);
+          toast('Background updated.');
+        },
+      });
     } catch (err) {
       toast(err.message || 'Could not read that image.', 'error');
     }

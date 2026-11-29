@@ -19,10 +19,12 @@ const LIMITS = {
   display: 24,
   password: 72,
   text: 2000,
+  bio: 280,
   doxTitle: 80,
   doxBody: 6000,
   avatar: 25 * 1024 * 1024,
   media: 25 * 1024 * 1024,
+  video: 25 * 1024 * 1024,
   background: 25 * 1024 * 1024,
   reply: 160,
   messages: 400,
@@ -164,8 +166,17 @@ const clean = (value, max) => {
   return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 };
 
+/* Data URLs can carry parameters before the payload — a MediaRecorder blob
+ * often reports `video/webm;codecs=vp8`, so the codec list has to be allowed. */
 const isDataImage = (value) =>
-  typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(value);
+  typeof value === 'string' &&
+  /^data:image\/(png|jpe?g|webp|gif)(;[a-z0-9=.+-]+)*;base64,[a-z0-9+/=]+$/i.test(value);
+
+const isDataVideo = (value) =>
+  typeof value === 'string' &&
+  /^data:video\/(mp4|webm|quicktime|ogg|x-matroska)(;[a-z0-9=.+-]+)*;base64,[a-z0-9+/=]+$/i.test(value);
+
+const isDataMedia = (value) => isDataImage(value) || isDataVideo(value);
 
 const USERNAME_RE = /^[a-zA-Z0-9._-]{2,15}$/;
 
@@ -202,6 +213,7 @@ function publicProfile(account) {
     username: account.username,
     displayName: account.displayName || '',
     name: account.displayName || account.username,
+    bio: account.bio || '',
     avatar: storage.present(account.avatar || ''),
     avatarZoom: account.avatarZoom || 100,
     avatarX: account.avatarX == null ? 50 : account.avatarX,
@@ -270,10 +282,12 @@ function online() {
         username: acc.username,
         displayName: acc.displayName || '',
         name: acc.displayName || acc.username,
+        bio: acc.bio || '',
         avatar: storage.present(acc.avatar || ''),
         avatarZoom: acc.avatarZoom || 100,
         avatarX: acc.avatarX == null ? 50 : acc.avatarX,
         avatarY: acc.avatarY == null ? 50 : acc.avatarY,
+        createdAt: acc.createdAt || 0,
         joinedAt: meta.joinedAt,
         connections: 1,
       });
@@ -358,7 +372,7 @@ app.get('/healthz', (_req, res) =>
     clients: sockets.size,
     durable: storage.enabled,
     store: storage.enabled ? storage.repo : '',
-    build: '6.2.0',
+    build: '6.3.0',
   })
 );
 
@@ -379,6 +393,7 @@ app.post('/api/register', async (req, res) => {
   const username = clean(body.username, LIMITS.username);
   const password = typeof body.password === 'string' ? body.password : '';
   const displayName = clean(body.displayName, LIMITS.display);
+  const bio = clean(body.bio, LIMITS.bio);
   let avatar = isDataImage(body.avatar) && body.avatar.length <= LIMITS.avatar ? body.avatar : '';
   if (avatar) avatar = await storage.ingest(avatar);
 
@@ -400,6 +415,7 @@ app.post('/api/register', async (req, res) => {
     uid: uid(),
     username,
     displayName,
+    bio,
     salt,
     hash,
     avatar,
@@ -575,6 +591,11 @@ function sniffImageType(buffer) {
   if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'image/png';
   if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg';
   if (buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  // WebM / Matroska open with the EBML magic bytes.
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) return 'video/webm';
+  // MP4 and QuickTime carry an `ftyp` box at offset 4.
+  if (buffer.slice(4, 8).toString('ascii') === 'ftyp') return 'video/mp4';
+  if (buffer.slice(0, 4).toString('ascii') === 'OggS') return 'video/ogg';
   return 'application/octet-stream';
 }
 
@@ -653,6 +674,7 @@ wss.on('connection', (ws) => {
 
       account.username = username;
       account.displayName = displayName;
+      if (msg.bio !== undefined) account.bio = clean(msg.bio, LIMITS.bio);
       if (isDataImage(msg.avatar) && msg.avatar.length <= LIMITS.avatar) {
         account.avatar = await storage.ingest(msg.avatar);
       } else if (msg.avatar === '') {
@@ -795,7 +817,8 @@ wss.on('connection', (ws) => {
     /* ---- chat ---- */
     if (msg.t === 'msg') {
       const text = clean(msg.text, LIMITS.text);
-      let media = isDataImage(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
+      let media = isDataMedia(msg.media) && msg.media.length <= LIMITS.media ? msg.media : '';
+      const mediaKind = media ? (isDataVideo(media) ? 'video' : 'image') : '';
       if (media) media = await storage.ingest(media);
       if (!text && !media) return;
 
@@ -824,6 +847,7 @@ wss.on('connection', (ws) => {
         avatarY: account.avatarY == null ? 50 : account.avatarY,
         text,
         media,
+        mediaKind,
         reply,
         at: Date.now(),
         editedAt: 0,
