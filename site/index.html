@@ -9,12 +9,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.2.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.3.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.3.0" />
-<link rel="stylesheet" href="v7.css?v=7.3.0" />
+<link rel="stylesheet" href="styles.css?v=7.4.0" />
+<link rel="stylesheet" href="v6.css?v=7.4.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.4.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.4.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.4.0" />
+<link rel="stylesheet" href="v7.css?v=7.4.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.4.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -39,7 +40,6 @@
 <div class="site-bg" id="siteBg" aria-hidden="true"><div class="site-bg__scrim"></div></div>
 <div class="grain" aria-hidden="true"></div>
 
-<!-- ═══════════════════════════════ BOOT LOADER ═══════════════════════════════ -->
 <div class="boot" id="boot" hidden aria-live="polite">
   <div class="boot__panel">
     <div class="boot__mark">
@@ -52,12 +52,11 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.3.0</span>
+      <span>Build 7.4.0</span>
     </div>
   </div>
 </div>
 
-<!-- ══════════════════════════════════════════ AUTH ══════════════════════════════════════════ -->
 <section class="screen screen--auth" id="screenAuth">
   <div class="auth" id="authCard">
     <div class="auth__bar">
@@ -103,7 +102,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.3.0</span>
+      <span class="auth__foot-item">Build 7.4.0</span>
     </div>
   </div>
 
@@ -113,7 +112,6 @@
   </p>
 </section>
 
-<!-- ══════════════════════════════════════════ IDENTITY ══════════════════════════════════════════ -->
 <section class="screen screen--setup" id="screenSetup" hidden>
   <div class="setup">
     <div class="setup__bar">
@@ -129,7 +127,6 @@
         <button class="switch__btn" type="button" role="tab" aria-selected="false" data-mode="login">Sign in</button>
       </div>
 
-      <!-- ── register ── -->
       <div id="paneRegister">
         <h1 class="setup__title">Create your identity</h1>
         <p class="setup__lede">
@@ -200,7 +197,6 @@
         </form>
       </div>
 
-      <!-- ── login ── -->
       <div id="paneLogin" hidden>
         <h1 class="setup__title">Sign in</h1>
         <p class="setup__lede">Enter the username and password attached to your identity.</p>
@@ -232,7 +228,6 @@
   </div>
 </section>
 
-<!-- ══════════════════════════════════════════ APP ══════════════════════════════════════════ -->
 <div class="app" id="app" hidden>
 
   <header class="topbar">
@@ -265,7 +260,6 @@
 
   <main class="workspace">
 
-    <!-- ─────────── CHATROOM ─────────── -->
     <section class="panel is-active" id="panel-chatroom" role="tabpanel" aria-labelledby="tab-chatroom">
       <div class="chat">
         <aside class="chat__side">
@@ -287,9 +281,7 @@
                 <span>Members</span>
               </button>
             </div>
-            <div class="chat__head-right">
-              <span class="pill" id="chatCount">0 messages</span>
-            </div>
+            <div class="chat__head-right"></div>
           </div>
 
           <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
@@ -360,7 +352,6 @@
       </div>
     </section>
 
-    <!-- ─────────── DIRECT MESSAGES ─────────── -->
     <section class="panel" id="panel-dms" role="tabpanel" aria-labelledby="tab-dms" hidden>
       <div class="dm">
         <aside class="dm__side">
@@ -371,6 +362,7 @@
             </div>
             <div class="dm__side-tools">
               <button type="button" class="dm__new" id="dmNew" title="Start a new conversation" aria-label="New direct message">New</button>
+              <button type="button" class="dm__gear" id="friendsBtn" title="Friends" aria-label="Friends">Friends</button>
               <button type="button" class="dm__gear" id="dmSettingsBtn" title="Direct message settings" aria-label="Direct message settings">Settings</button>
             </div>
           </div>
@@ -457,7 +449,6 @@
       </div>
     </section>
 
-    <!-- ─────────── LOG SUBMIT ─────────── -->
     <section class="panel" id="panel-submit" role="tabpanel" aria-labelledby="tab-submit" hidden>
       <div class="submit">
         <div class="submit__head">
@@ -538,7 +529,6 @@
       </div>
     </section>
 
-    <!-- ─────────── DOXES ─────────── -->
     <section class="panel" id="panel-doxes" role="tabpanel" aria-labelledby="tab-doxes" hidden>
       <div class="page">
         <div class="page__head">
@@ -600,7 +590,6 @@
       </div>
     </section>
 
-    <!-- ─────────── MEMBERS ─────────── -->
     <section class="panel" id="panel-members" role="tabpanel" aria-labelledby="tab-members" hidden>
       <div class="page">
         <div class="page__head">
@@ -614,7 +603,6 @@
       </div>
     </section>
 
-    <!-- ─────────── SETTINGS ─────────── -->
     <section class="panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <div class="page page--wide page--settings">
         <div class="page__head">
@@ -755,7 +743,7 @@
                   <span>Saturation</span>
                   <input type="range" id="wheelSat" min="0" max="100" value="72" />
                 </label>
-                <p class="wheelbox__note">Drag the wheel to pick a hue. Your colour tints your profile card without ever sitting behind text.</p>
+                <p class="wheelbox__note">Drag the wheel to pick a hue. Your colour fills your profile card, while text and buttons keep their own contrast-safe surfaces.</p>
               </div>
             </div>
 
@@ -844,6 +832,15 @@
                 <span class="switch__thumb"></span>
               </button>
             </div>
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefHiddenLabel">Hide online status</span>
+                <span class="pref-row__hint">Appear offline to everyone. You can still read and send messages.</span>
+              </div>
+              <button type="button" class="switch" id="prefHidden" role="switch" aria-checked="false" aria-labelledby="prefHiddenLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -867,10 +864,9 @@
   </main>
 </div>
 
-<!-- ─────────── CONFIRM MODAL ─────────── -->
 <div class="modal" id="modal" hidden>
   <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h3 class="modal__title" id="modalTitle">Delete this message for everyone?</h3>
+    <h3 class="modal__title" id="modalTitle">Delete this message?</h3>
     <p class="modal__text" id="modalText">It will be replaced with a notice for two minutes, then removed entirely.</p>
     <p class="modal__detail" id="modalDetail" hidden></p>
     <div class="modal__actions">
@@ -926,7 +922,6 @@
   </div>
 </div>
 
-<!-- ══════════════════════════════ MINI PROFILE ══════════════════════════════ -->
 <div class="profilecard" id="profileCard" hidden>
   <div class="profilecard__scrim" id="profileCardScrim"></div>
   <div class="profilecard__card" role="dialog" aria-modal="true" aria-labelledby="pcHandle">
@@ -951,13 +946,11 @@
       <button type="button" class="btn btn--solid btn--sm" id="pcFriend">Add friend</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcBlock">Block</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcCopy">Copy @handle</button>
-      <button type="button" class="btn btn--quiet btn--sm" id="pcMention" hidden>Mention</button>
     </div>
     <p class="profilecard__note" id="pcNote" hidden></p>
   </div>
 </div>
 
-<!-- ═══════════════════════════════ DM PICKER ═══════════════════════════════ -->
 <div class="dmpicker" id="dmPicker" hidden>
   <div class="dmpicker__scrim" id="dmPickerScrim"></div>
   <div class="dmpicker__card" role="dialog" aria-modal="true" aria-labelledby="dmPickerTitle">
@@ -980,7 +973,6 @@
   </div>
 </div>
 
-<!-- ═══════════════════════════════════ DM SETTINGS ═══════════════════════════════════ -->
 <div class="dmsettings" id="dmSettings" hidden>
   <div class="dmsettings__scrim" id="dmSettingsScrim"></div>
   <div class="dmsettings__card" role="dialog" aria-modal="true" aria-labelledby="dmSettingsTitle">
@@ -1042,7 +1034,26 @@
   </div>
 </div>
 
-<!-- ═══════════════════════════════════ UPDATE NOTICE ═══════════════════════════════════ -->
+<div class="friends" id="friendsPanel" hidden>
+  <div class="friends__scrim" id="friendsScrim"></div>
+  <div class="friends__card" role="dialog" aria-modal="true" aria-labelledby="friendsTitle">
+    <div class="friends__head">
+      <div>
+        <h3 class="friends__title" id="friendsTitle">Friends</h3>
+        <p class="friends__sub">People you have added. Open a profile or start a conversation.</p>
+      </div>
+      <button type="button" class="friends__close" id="friendsClose" aria-label="Close">Close</button>
+    </div>
+    <div class="friends__search">
+      <input type="search" id="friendsSearch" placeholder="Search friends…" aria-label="Search friends" autocomplete="off" />
+      <span class="friends__count" id="friendsCount">0 friends</span>
+    </div>
+    <ul class="friends__list" id="friendsList"></ul>
+    <p class="friends__empty" id="friendsEmpty" hidden>You have not added anyone yet. Open a member's profile and choose Add friend.</p>
+    <div class="friends__foot"><span>Friends can message you even when message requests are off.</span></div>
+  </div>
+</div>
+
 <div class="updatebar" id="updateBar" hidden>
   <div class="updatebar__body">
     <span class="updatebar__title">A new version of Crossroads is available</span>
@@ -1054,11 +1065,10 @@
   </div>
 </div>
 
-<!-- ═══════════════════════════════ CONTEXT MENU ═══════════════════════════════ -->
 <div class="ctxmenu" id="ctxMenu" hidden role="menu" aria-label="Conversation options"></div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.3.0"></script>
+<script src="app.js?v=7.4.0"></script>
 </body>
 </html>

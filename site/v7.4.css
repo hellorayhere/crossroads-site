@@ -1,0 +1,307 @@
+/* Crossroads v7.4 — profile fill, friends, wider editor, calmer motion */
+
+/* ── 1. Profile colour: the whole card takes the member's colour ───────────
+   The picked colour fills the card interior. Text, chips and buttons each sit
+   on their own contrast-safe surface, so the colour never runs behind a label
+   or swallows a button. */
+.profilecard__card.has-accent {
+  background-color: var(--pc-accent) !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.10)) !important;
+  background-repeat: no-repeat;
+  color: var(--pc-ink, #fff);
+  box-shadow:
+    0 0 0 1px var(--pc-line, rgba(255, 255, 255, 0.24)),
+    0 30px 80px -30px var(--pc-glow, transparent),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.profilecard__card.has-accent .profilecard__banner {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.16)),
+    var(--pc-accent);
+  border-bottom-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+}
+.profilecard__card.has-accent .profilecard__display,
+.profilecard__card.has-accent .profilecard__handle.is-solo {
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__handle {
+  color: var(--pc-ink-dim, rgba(255, 255, 255, 0.78));
+}
+.profilecard__card.has-accent .profilecard__avatar {
+  background-color: var(--pc-accent) !important;
+  background-image: none !important;
+  color: var(--pc-ink, #fff);
+  box-shadow:
+    0 0 0 3px var(--pc-line, rgba(255, 255, 255, 0.24)),
+    0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.profilecard__card.has-accent .profilecard__bio {
+  background: var(--pc-surface, rgba(0, 0, 0, 0.30));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__bio.is-empty {
+  color: var(--pc-ink-dim, rgba(255, 255, 255, 0.72));
+}
+.profilecard__card.has-accent .profilecard__meta,
+.profilecard__card.has-accent .profilecard__meta-row {
+  color: var(--pc-ink-dim, rgba(255, 255, 255, 0.78));
+}
+.profilecard__card.has-accent .profilecard__chip {
+  background: var(--pc-surface, rgba(0, 0, 0, 0.30));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__note {
+  background: var(--pc-surface, rgba(0, 0, 0, 0.30));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__close {
+  background: var(--pc-surface-strong, rgba(0, 0, 0, 0.42));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__actions .btn:not(.btn--solid) {
+  background: var(--pc-surface-strong, rgba(0, 0, 0, 0.42));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+.profilecard__card.has-accent .profilecard__actions .btn:not(.btn--solid):hover {
+  background: var(--pc-surface-hover, rgba(0, 0, 0, 0.55));
+}
+.profilecard__card.has-accent .profilecard__actions .btn--solid {
+  background: var(--pc-ink, #fff);
+  border-color: var(--pc-ink, #fff);
+  color: var(--pc-accent);
+}
+
+/* ── 2. Mini profile: username larger than before (display unchanged) ────── */
+.profilecard__handle {
+  font-size: 18px;
+  line-height: 1.3;
+}
+.profilecard__handle.is-solo {
+  font-size: 28px;
+}
+@media (max-width: 640px) {
+  .profilecard__handle { font-size: 16px; }
+  .profilecard__handle.is-solo { font-size: 24px; }
+}
+
+/* ── 3. Friends panel ───────────────────────────────────────────────────── */
+.friends {
+  position: fixed;
+  inset: 0;
+  z-index: 132;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+}
+.friends[hidden] { display: none; }
+.friends__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 5, 6, 0.74);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.friends__card {
+  position: relative;
+  width: min(520px, 100%);
+  max-height: min(84vh, 700px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  animation: popIn 0.22s cubic-bezier(0.22, 0.61, 0.24, 1) both;
+}
+.friends__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 22px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.friends__title { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+.friends__sub { margin: 5px 0 0; font-size: 11.5px; color: var(--text-4); }
+.friends__close {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+.friends__close:hover { color: var(--text); background: var(--panel-2); }
+.friends__search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 20px 8px;
+}
+.friends__search input {
+  flex: 1 1 auto;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.friends__search input:focus { outline: none; border-color: var(--accent-line); }
+.friends__count { flex: none; font-family: var(--mono); font-size: 10px; color: var(--text-4); }
+.friends__list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 10px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.friends__item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.friends__item:hover { background: rgba(255, 255, 255, 0.04); border-color: var(--line); }
+.friends__item-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.friends__item-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.friends__item-handle { font-family: var(--mono); font-size: 10.5px; color: var(--text-4); }
+.friends__item-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-4);
+  flex: none;
+}
+.friends__item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.friends__item-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.friends__item-btn:hover { color: var(--text); border-color: var(--accent-line); background: var(--accent-soft); }
+.friends__empty {
+  margin: 6px 22px 18px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-2);
+  color: var(--text-4);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.friends__foot {
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+@media (max-width: 560px) {
+  .friends { padding: 12px; }
+  .friends__item-actions .friends__item-btn:first-child { display: none; }
+}
+
+/* ── 4. Wider entry.txt editor ──────────────────────────────────────────── */
+.submit { max-width: 1560px; }
+.submit__grid {
+  grid-template-columns: minmax(0, 2.35fr) minmax(280px, 0.65fr);
+}
+.submit .notepad__body { min-height: 460px; }
+@media (max-width: 1080px) {
+  .submit__grid { grid-template-columns: minmax(0, 1.9fr) minmax(260px, 0.6fr); }
+}
+@media (max-width: 900px) {
+  .submit__grid { grid-template-columns: 1fr; }
+}
+
+/* ── 5. Reduce motion, revamped ─────────────────────────────────────────────
+   Calm mode no longer snaps everything off. Decorative motion (spins, slides,
+   parallax, scale) is removed, while short opacity fades keep state changes
+   legible instead of jarring. */
+body.is-calm *,
+body.is-calm *::before,
+body.is-calm *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+body.is-calm .panel.panel-enter,
+body.is-calm .tab.is-active,
+body.is-calm .msg,
+body.is-calm .dm__item,
+body.is-calm .profilecard__card,
+body.is-calm .dmsettings__card,
+body.is-calm .dmpicker__card,
+body.is-calm .friends__card {
+  animation: calmFade 0.14s ease both !important;
+}
+body.is-calm .msg,
+body.is-calm .dm__item,
+body.is-calm .panel.panel-enter {
+  transform: none !important;
+}
+body.is-calm .btn:hover,
+body.is-calm .msg__media:hover,
+body.is-calm .avatar--btn:hover,
+body.is-calm .tab:hover,
+body.is-calm .theme:hover,
+body.is-calm .color:hover {
+  transform: none !important;
+}
+body.is-calm .boot__ring,
+body.is-calm .boot__ring::after,
+body.is-calm .boot__fill {
+  animation: none !important;
+}
+body.is-calm .boot__fill { width: 100% !important; opacity: 0.55; }
+body.is-calm .switch,
+body.is-calm .switch::after,
+body.is-calm .switch .switch__thumb {
+  transition-duration: 0.12s !important;
+}
+body.is-calm .wheel__thumb { transition: none !important; }
+
+@keyframes calmFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* A slightly stronger, smoother switch for the new preference rows */
+.pref-row .switch {
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.pref-row .switch .switch__thumb {
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.24, 1), background 0.22s ease;
+}
+.pref-row .switch[aria-checked="true"] {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}

@@ -13,7 +13,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.3.0';
+const BUILD = '7.4.0';
 
 const LIMITS = {
   username: 15,
@@ -350,6 +350,7 @@ function online() {
   for (const meta of sockets.values()) {
     if (!meta.account) continue;
     const acc = meta.account;
+    if (acc.hidden) continue;
     const prev = seen.get(acc.uid);
     if (prev) prev.connections += 1;
     else
@@ -444,6 +445,7 @@ function snapshot(account) {
     blocks: account ? state.blocks[account.uid] || [] : [],
     friends: account ? friendsOf(account) : {},
     dmPrefs: dmPrefsOf(account),
+    hidden: Boolean(account && account.hidden),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     webhooks: hooks,
@@ -531,6 +533,7 @@ app.post('/api/register', async (req, res) => {
     avatarY: clampNum(body.avatarY, 0, 100, 50),
     theme: THEMES.includes(body.theme) ? body.theme : DEFAULT_THEME,
     accent: ACCENT_RE.test(body.accent || '') ? String(body.accent) : '',
+    hidden: false,
     friends: {},
     background: '',
     bgZoom: 100,
@@ -1034,6 +1037,16 @@ wss.on('connection', (ws) => {
       state.accounts[usernameKey(account.username)] = account;
       persist();
       send(ws, { t: 'dm-prefs', prefs: next });
+      return;
+    }
+
+    /* ---- hide online status (invisible mode) ---- */
+    if (msg.t === 'presence-pref') {
+      account.hidden = Boolean(msg.hidden);
+      state.accounts[usernameKey(account.username)] = account;
+      persist();
+      send(ws, { t: 'presence-pref', hidden: account.hidden });
+      broadcast({ t: 'presence', online: online() });
       return;
     }
 

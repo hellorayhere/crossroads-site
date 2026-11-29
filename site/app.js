@@ -44,6 +44,7 @@
     dmPrefs: { requests: true, receipts: true, sounds: true, embeds: true, media: true },
     doxes: [],
     online: [],
+    hidden: false,
     ready: false,
   };
 
@@ -52,6 +53,7 @@
     enter: true,
     compact: false,
     motion: false,
+    hidden: false,
   };
 
   let ws = null;
@@ -86,7 +88,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.3.0';
+  const BUILD_VERSION = '7.4.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -402,6 +404,11 @@
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
+        if (typeof msg.hidden === 'boolean') {
+          state.hidden = msg.hidden;
+          prefs.hidden = msg.hidden;
+          syncPrefSwitches();
+        }
         if (msg.you) applyProfile(msg.you);
         state.messages.forEach((m) => {
           if (m.deleted && m.deletedAt) scheduleRemoval(m.id, m.deletedAt);
@@ -450,6 +457,7 @@
         state.friends = msg.friends && typeof msg.friends === 'object' ? msg.friends : {};
         pendingFetched.clear();
         renderDms();
+        if (!$('friendsPanel').hidden) renderFriends();
         if (!$('profileCard').hidden && profileCardUid) refreshProfileCardActions();
         break;
       }
@@ -457,6 +465,13 @@
       case 'dm-prefs': {
         if (msg.prefs) state.dmPrefs = { ...state.dmPrefs, ...msg.prefs };
         syncDmSettings();
+        break;
+      }
+
+      case 'presence-pref': {
+        state.hidden = Boolean(msg.hidden);
+        prefs.hidden = state.hidden;
+        syncPrefSwitches();
         break;
       }
 
@@ -912,8 +927,39 @@
 
   const tabs = [...document.querySelectorAll('.tab')];
 
+  const TAB_BRAND = {
+    chatroom: { title: 'Crossroads - Chatroom', letter: 'C' },
+    dms: { title: 'Crossroads - Direct Messages', letter: 'D' },
+    submit: { title: 'Crossroads - Log Submit', letter: 'L' },
+    doxes: { title: 'Crossroads - Doxes', letter: 'D' },
+    members: { title: 'Crossroads - Members', letter: 'M' },
+    settings: { title: 'Crossroads - Settings', letter: 'S' },
+  };
+
+  function setTabBrand(name) {
+    const brand = TAB_BRAND[name] || TAB_BRAND.chatroom;
+    document.title = brand.title;
+    const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#f2b98f').trim();
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+      '<rect width="64" height="64" rx="14" fill="' + accent + '"/>' +
+      '<text x="32" y="45" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="700" text-anchor="middle" fill="#111111">' +
+      brand.letter +
+      '</text></svg>';
+    let link = document.querySelector('link[rel="icon"][data-tab-brand]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      link.type = 'image/svg+xml';
+      link.setAttribute('data-tab-brand', '1');
+      document.head.appendChild(link);
+    }
+    link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  }
+
   function activate(name) {
     currentTab = name;
+    setTabBrand(name);
     tabs.forEach((tab) => {
       const on = tab.dataset.tab === name;
       tab.classList.toggle('is-active', on);
@@ -1289,7 +1335,7 @@
         actionButton('edit', 'Edit message', '<path d="M9.5 2.5l4 4L5 15H1v-4z"/>', () => startEdit(row, m)),
         actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', async () => {
           const ok = await confirmDialog({
-            title: 'Delete this message for everyone?',
+            title: 'Delete this message?',
             text: 'Everyone will see a deletion notice for two minutes, then the message disappears entirely.',
             okLabel: 'Delete for everyone',
           });
@@ -2682,9 +2728,132 @@
     ]);
   }
 
+  /* ── friends panel ── */
+
+  let friendsQuery = '';
+
+  function acceptedFriends() {
+    return Object.entries(state.friends || {})
+      .filter(([, edge]) => edge && edge.status === 'accepted')
+      .sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  }
+
+  function renderFriends() {
+    const list = $('friendsList');
+    if (!list) return;
+    const all = acceptedFriends();
+    const query = friendsQuery.trim().toLowerCase();
+    const items = all.filter(([uidValue]) => {
+      if (!query) return true;
+      const peer = dmPeerInfo(uidValue);
+      return (
+        String(peer.username || '').toLowerCase().includes(query) ||
+        String(peer.name || '').toLowerCase().includes(query)
+      );
+    });
+
+    list.textContent = '';
+    if ($('friendsCount')) {
+      $('friendsCount').textContent = all.length + (all.length === 1 ? ' friend' : ' friends');
+    }
+    if ($('friendsEmpty')) {
+      $('friendsEmpty').hidden = items.length > 0;
+      $('friendsEmpty').textContent = all.length
+        ? 'No friends match that search.'
+        : "You have not added anyone yet. Open a member's profile and choose Add friend.";
+    }
+
+    items.forEach(([uidValue]) => {
+      const peer = dmPeerInfo(uidValue);
+      if (!pendingFetched.has(uidValue) && (!peer.username || peer.username === uidValue.slice(0, 6))) {
+        pendingFetched.add(uidValue);
+        ensurePeer(uidValue).then(() => {
+          if (!$('friendsPanel').hidden) renderFriends();
+        });
+      }
+
+      const li = document.createElement('li');
+      li.className = 'friends__item';
+
+      const av = document.createElement('span');
+      av.className = 'avatar avatar--sm';
+      paintAvatar(av, peer.avatar, peer.name || peer.username || '?', {
+        zoom: peer.avatarZoom,
+        x: peer.avatarX,
+        y: peer.avatarY,
+      });
+
+      const body = document.createElement('span');
+      body.className = 'friends__item-body';
+      const name = document.createElement('span');
+      name.className = 'friends__item-name';
+      name.textContent = peer.name || peer.username || 'Unknown';
+      const handle = document.createElement('span');
+      handle.className = 'friends__item-handle';
+      handle.textContent = '@' + (peer.username || uidValue.slice(0, 6));
+      body.append(name, handle);
+
+      const stateEl = document.createElement('span');
+      stateEl.className = 'friends__item-state';
+      const dot = document.createElement('span');
+      dot.className = 'dot' + (findMember(uidValue) ? '' : ' dot--soft');
+      stateEl.append(dot, document.createTextNode(findMember(uidValue) ? 'Online' : 'Offline'));
+
+      const actions = document.createElement('span');
+      actions.className = 'friends__item-actions';
+      const msgBtn = document.createElement('button');
+      msgBtn.type = 'button';
+      msgBtn.className = 'friends__item-btn';
+      msgBtn.textContent = 'Message';
+      msgBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeFriends();
+        activate('dms');
+        openDm(uidValue);
+      });
+      const profBtn = document.createElement('button');
+      profBtn.type = 'button';
+      profBtn.className = 'friends__item-btn';
+      profBtn.textContent = 'Profile';
+      profBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeFriends();
+        openProfileCard({ uid: uidValue, ...peer });
+      });
+      actions.append(msgBtn, profBtn);
+
+      li.append(av, body, stateEl, actions);
+      li.addEventListener('click', () => {
+        closeFriends();
+        openProfileCard({ uid: uidValue, ...peer });
+      });
+      list.appendChild(li);
+    });
+  }
+
+  function openFriends() {
+    friendsQuery = '';
+    if ($('friendsSearch')) $('friendsSearch').value = '';
+    $('friendsPanel').hidden = false;
+    renderFriends();
+  }
+
+  function closeFriends() {
+    $('friendsPanel').hidden = true;
+  }
+
   /* ── wiring ── */
 
   if ($('dmNew')) $('dmNew').addEventListener('click', openDmPicker);
+  if ($('friendsBtn')) $('friendsBtn').addEventListener('click', openFriends);
+  if ($('friendsClose')) $('friendsClose').addEventListener('click', closeFriends);
+  if ($('friendsScrim')) $('friendsScrim').addEventListener('click', closeFriends);
+  if ($('friendsSearch')) {
+    $('friendsSearch').addEventListener('input', (event) => {
+      friendsQuery = event.target.value || '';
+      renderFriends();
+    });
+  }
   if ($('dmEmptyNew')) $('dmEmptyNew').addEventListener('click', openDmPicker);
   if ($('dmPickerClose')) $('dmPickerClose').addEventListener('click', closeDmPicker);
   if ($('dmPickerScrim')) $('dmPickerScrim').addEventListener('click', closeDmPicker);
@@ -3138,6 +3307,7 @@
         prefs.enter = raw.enter !== false;
         prefs.compact = Boolean(raw.compact);
         prefs.motion = Boolean(raw.motion);
+        prefs.hidden = Boolean(raw.hidden);
       }
     } catch (_) {
       /* ignore */
@@ -3147,7 +3317,7 @@
   }
 
   function syncPrefSwitches() {
-    const map = { prefSound: prefs.sound, prefEnter: prefs.enter, prefCompact: prefs.compact, prefMotion: prefs.motion };
+    const map = { prefSound: prefs.sound, prefEnter: prefs.enter, prefCompact: prefs.compact, prefMotion: prefs.motion, prefHidden: prefs.hidden };
     Object.keys(map).forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -3188,6 +3358,17 @@
   bindSwitch('prefEnter', 'enter');
   bindSwitch('prefCompact', 'compact');
   bindSwitch('prefMotion', 'motion');
+
+  const prefHiddenBtn = $('prefHidden');
+  if (prefHiddenBtn) {
+    prefHiddenBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      prefs.hidden = !prefs.hidden;
+      savePrefs();
+      send({ t: 'presence-pref', hidden: prefs.hidden });
+      toast(prefs.hidden ? 'You are now hidden from the online list.' : 'You are visible online again.');
+    });
+  }
 
   let audioCtx = null;
   function chime(force) {
@@ -3525,29 +3706,35 @@
     $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
     $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
 
-    $('pcMention').hidden = !username || isSelf;
     $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
 
-    /* the member's own colour, used only for surfaces — never behind text.
-       The whole card interior is tinted by layering low-alpha accent washes
-       over the dark panel, so text always keeps full contrast. */
+    /* The member's colour fills the whole card. Text, chips and buttons each
+       get a contrast-safe surface so the colour never runs behind a label. */
     const card = document.querySelector('.profilecard__card');
     const accent = hexRgb(merged.accent);
     if (card) {
       if (accent) {
         const { r, g, b } = accent;
+        const light = luminance(accent) > 0.46;
+        const ink = light ? '#14110f' : '#ffffff';
+        const inkDim = light ? 'rgba(20, 17, 15, 0.74)' : 'rgba(255, 255, 255, 0.80)';
+        const surface = light ? 'rgba(255, 255, 255, 0.52)' : 'rgba(0, 0, 0, 0.32)';
+        const surfaceStrong = light ? 'rgba(255, 255, 255, 0.70)' : 'rgba(0, 0, 0, 0.44)';
+        const surfaceHover = light ? 'rgba(255, 255, 255, 0.86)' : 'rgba(0, 0, 0, 0.58)';
+        const line = light ? 'rgba(20, 17, 15, 0.20)' : 'rgba(255, 255, 255, 0.28)';
         card.classList.add('has-accent');
         card.style.setProperty('--pc-accent', rgbToHex(r, g, b));
-        card.style.setProperty('--pc-accent-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
-        card.style.setProperty('--pc-accent-line', `rgba(${r}, ${g}, ${b}, 0.42)`);
-        card.style.setProperty('--pc-wash-1', `rgba(${r}, ${g}, ${b}, 0.13)`);
-        card.style.setProperty('--pc-wash-2', `rgba(${r}, ${g}, ${b}, 0.055)`);
-        card.style.setProperty('--pc-wash-3', `rgba(${r}, ${g}, ${b}, 0.022)`);
-        card.style.setProperty('--pc-glow', `rgba(${r}, ${g}, ${b}, 0.18)`);
+        card.style.setProperty('--pc-ink', ink);
+        card.style.setProperty('--pc-ink-dim', inkDim);
+        card.style.setProperty('--pc-surface', surface);
+        card.style.setProperty('--pc-surface-strong', surfaceStrong);
+        card.style.setProperty('--pc-surface-hover', surfaceHover);
+        card.style.setProperty('--pc-line', line);
+        card.style.setProperty('--pc-glow', `rgba(${r}, ${g}, ${b}, 0.30)`);
       } else {
         card.classList.remove('has-accent');
-        ['--pc-accent', '--pc-accent-soft', '--pc-accent-line',
-         '--pc-wash-1', '--pc-wash-2', '--pc-wash-3', '--pc-glow']
+        ['--pc-accent', '--pc-ink', '--pc-ink-dim', '--pc-surface',
+         '--pc-surface-strong', '--pc-surface-hover', '--pc-line', '--pc-glow']
           .forEach((p) => card.style.removeProperty(p));
       }
     }
@@ -3661,21 +3848,6 @@
     } catch (_) {
       toast('Could not copy the handle.', 'error');
     }
-  });
-
-  $('pcMention').addEventListener('click', () => {
-    const handle = $('pcHandle').textContent || '';
-    if (!handle) return;
-    closeProfileCard();
-    activate('chatroom');
-    const start = input.value.slice(0, input.selectionStart || input.value.length);
-    const end = input.value.slice(input.selectionStart || input.value.length);
-    const glue = !start || /\s$/.test(start) ? '' : ' ';
-    input.value = start + glue + handle + ' ' + end;
-    input.focus();
-    input.selectionStart = input.selectionEnd = input.value.length;
-    resizeInput();
-    $('composerCount').textContent = `${input.value.length} / 50`;
   });
 
   /* ── profile card: friends + block ── */
@@ -3800,7 +3972,6 @@
     $('countChat').textContent = String(live);
     $('countDox').textContent = String(state.doxes.length);
     $('countMembers').textContent = String(state.online.length);
-    $('chatCount').textContent = `${live} ${live === 1 ? 'message' : 'messages'}`;
     const unreadTotal = Object.values(dmUnread).reduce((sum, n) => sum + (Number(n) || 0), 0);
     if ($('countDms')) $('countDms').textContent = String(unreadTotal || dmOpen.length);
     if ($('dmSideCount')) $('dmSideCount').textContent = String(dmOpen.length);
@@ -3813,6 +3984,7 @@
     renderDoxes();
     renderDms();
     updateCounts();
+    setTabBrand(currentTab);
   }
 
   /* ══════════════════════════════════════════════════════════════════════
