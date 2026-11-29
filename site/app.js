@@ -89,7 +89,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.6.2';
+  const BUILD_VERSION = '7.6.3';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -344,6 +344,9 @@
     ws.addEventListener('open', () => {
       retry = 0;
       ws.send(JSON.stringify({ t: 'init', token: localStorage.getItem(LS_TOKEN) || '' }));
+      /* Anything the user changed while the socket was down is replayed here,
+         so a reset or a toggle can never be silently dropped. */
+      flushPendingPrefs();
     });
 
     ws.addEventListener('message', (event) => {
@@ -379,6 +382,45 @@
     });
   }
 
+  /* Preferences that live on the account (presence + DM switches) can only be
+     saved over the socket. If the socket is down when the user changes them,
+     remember the intent and replay it on the next `open` — otherwise the server
+     keeps the old values and pushes them back, which looks like the setting
+     "reverting" on its own. */
+  const pendingPrefs = { presence: null, dm: {} };
+
+  function flushPendingPrefs() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (pendingPrefs.presence !== null) {
+      const hidden = pendingPrefs.presence;
+      pendingPrefs.presence = null;
+      ws.send(JSON.stringify({ t: 'presence-pref', hidden }));
+    }
+    const dmKeys = Object.keys(pendingPrefs.dm);
+    if (dmKeys.length) {
+      const payload = { t: 'dm-prefs' };
+      dmKeys.forEach((key) => { payload[key] = pendingPrefs.dm[key]; });
+      pendingPrefs.dm = {};
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function sendPrefs(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    if (payload.t === 'presence-pref') {
+      pendingPrefs.presence = Boolean(payload.hidden);
+    } else if (payload.t === 'dm-prefs') {
+      ['requests', 'receipts', 'sounds', 'embeds', 'media'].forEach((key) => {
+        if (typeof payload[key] === 'boolean') pendingPrefs.dm[key] = payload[key];
+      });
+    }
+    connect();
+    return false;
+  }
+
   function send(payload) {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       toast('Not connected — retrying.', 'error');
@@ -410,7 +452,7 @@
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
-        if (typeof msg.hidden === 'boolean') {
+        if (typeof msg.hidden === 'boolean' && pendingPrefs.presence === null) {
           state.hidden = msg.hidden;
           prefs.hidden = msg.hidden;
           syncPrefSwitches();
@@ -475,6 +517,8 @@
       }
 
       case 'presence-pref': {
+        /* Ignore a late echo while a newer value is still queued to be sent. */
+        if (pendingPrefs.presence !== null) break;
         state.hidden = Boolean(msg.hidden);
         prefs.hidden = state.hidden;
         syncPrefSwitches();
@@ -2946,7 +2990,7 @@
     el.addEventListener('change', () => {
       const key = el.dataset.pref;
       state.dmPrefs[key] = el.checked;
-      send({ t: 'dm-prefs', [key]: el.checked });
+      sendPrefs({ t: 'dm-prefs', [key]: el.checked });
       const saved = $('dmSettingsSaved');
       if (saved) {
         saved.textContent = 'Saving…';
@@ -3463,7 +3507,7 @@
       event.preventDefault();
       prefs.hidden = !prefs.hidden;
       savePrefs();
-      send({ t: 'presence-pref', hidden: prefs.hidden });
+      sendPrefs({ t: 'presence-pref', hidden: prefs.hidden });
       toast(prefs.hidden ? 'You are now hidden from the online list.' : 'You are visible online again.');
     });
   }
@@ -3473,32 +3517,49 @@
   const prefResetBtn = $('prefReset');
   if (prefResetBtn) {
     prefResetBtn.addEventListener('click', async () => {
-      const ok = await confirmDialog({
-        title: 'Reset all settings?',
-        text: 'Every preference goes back to its default: notification sound off, Enter sends, compact messages off, reduce motion off, online status visible.',
-        detail: 'Your profile and banner picture will not be changed.',
-        okLabel: 'Reset settings',
-      });
+      if (prefResetBtn.dataset.busy === '1') return;
+      prefResetBtn.dataset.busy = '1';
+      let ok = false;
+      try {
+        ok = await confirmDialog({
+          title: 'Reset all settings?',
+          text: 'Every preference goes back to its default: notification sound off, Enter sends, compact messages off, reduce motion off, online status visible, and all direct-message options on.',
+          detail: 'Your profile, banner picture and theme will not be changed.',
+          okLabel: 'Reset settings',
+        });
+      } catch (_) {
+        ok = window.confirm('Reset all settings to their defaults?');
+      } finally {
+        delete prefResetBtn.dataset.busy;
+      }
       if (!ok) return;
 
+      /* 1. Local preferences — written straight away so the UI is correct even
+            if the socket happens to be reconnecting. */
       prefs.sound = false;
       prefs.enter = true;
       prefs.compact = false;
       prefs.motion = false;
-      const wasHidden = prefs.hidden;
       prefs.hidden = false;
       savePrefs();
+      syncPrefSwitches();
+      applyPrefs();
 
-      if (wasHidden) send({ t: 'presence-pref', hidden: false });
-
-      /* DM preferences live on the account, so reset those too. */
+      /* 2. Account preferences — always pushed, and queued if the socket is
+            down so the server cannot push the old values back later. */
+      sendPrefs({ t: 'presence-pref', hidden: false });
       const dmDefaults = { requests: true, receipts: true, sounds: true, embeds: true, media: true };
-      Object.keys(dmDefaults).forEach((key) => {
-        if (state.dmPrefs && state.dmPrefs[key] === dmDefaults[key]) return;
-        send({ t: 'dm-prefs', [key]: dmDefaults[key] });
-      });
-      state.dmPrefs = { ...dmDefaults };
+      sendPrefs({ t: 'dm-prefs', ...dmDefaults });
+      state.dmPrefs = { ...(state.dmPrefs || {}), ...dmDefaults };
       if (typeof syncDmSettings === 'function') syncDmSettings();
+
+      /* 3. Re-assert once more after the round trip, in case an in-flight
+            `hello` frame carried the previous values. */
+      setTimeout(() => {
+        if (prefs.hidden !== false) return;
+        syncPrefSwitches();
+        if (typeof syncDmSettings === 'function') syncDmSettings();
+      }, 400);
 
       toast('All settings reset to defaults.');
     });
