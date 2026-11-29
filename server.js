@@ -13,15 +13,15 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.4.0';
+const BUILD = '7.5.0';
 
 const LIMITS = {
   username: 15,
-  display: 24,
+  display: 10,
   password: 72,
   text: 50,
   dm: 50,
-  bio: 280,
+  bio: 15,
   doxTitle: 80,
   doxBody: 6000,
   avatar: 25 * 1024 * 1024,
@@ -143,6 +143,13 @@ function sanitizeState(target) {
   const doxBefore = target.doxes.length;
   target.messages = target.messages.filter((m) => m && !PURGE_MESSAGE_IDS.has(m.id));
   target.doxes = target.doxes.filter((d) => d && !PURGE_DOX_IDS.has(d.id));
+
+  for (const entry of target.doxes) {
+    if (!Array.isArray(entry.likes)) entry.likes = [];
+    else entry.likes = entry.likes.filter((v) => typeof v === 'string');
+    if (!Array.isArray(entry.dislikes)) entry.dislikes = [];
+    else entry.dislikes = entry.dislikes.filter((v) => typeof v === 'string');
+  }
 
   for (const key of Object.keys(target.accounts)) {
     const acc = target.accounts[key];
@@ -426,7 +433,12 @@ function blockedBetween(a, b) {
 }
 
 function presentDox(entry) {
-  return { ...entry, avatar: storage.present(entry.avatar || '') };
+  return {
+    ...entry,
+    avatar: storage.present(entry.avatar || ''),
+    likes: Array.isArray(entry.likes) ? entry.likes.slice() : [],
+    dislikes: Array.isArray(entry.dislikes) ? entry.dislikes.slice() : [],
+  };
 }
 
 function snapshot(account) {
@@ -680,6 +692,8 @@ app.post('/api/webhook/:token', express.raw({ type: () => true, limit: '40mb' })
     at: Date.now(),
     source: 'webhook',
     webhook: hook.label || '',
+    likes: [],
+    dislikes: [],
   };
   state.doxes.push(entry);
   if (state.doxes.length > LIMITS.doxes) state.doxes = state.doxes.slice(-LIMITS.doxes);
@@ -1418,6 +1432,8 @@ wss.on('connection', (ws) => {
         body,
         at: Date.now(),
         source: 'manual',
+        likes: [],
+        dislikes: [],
       };
       state.doxes.push(entry);
       if (state.doxes.length > LIMITS.doxes) state.doxes = state.doxes.slice(-LIMITS.doxes);
@@ -1433,6 +1449,22 @@ wss.on('connection', (ws) => {
       state.doxes.splice(idx, 1);
       persist();
       broadcast({ t: 'dox-del', id: msg.id });
+      return;
+    }
+
+    if (msg.t === 'dox-vote') {
+      const entry = state.doxes.find((d) => d.id === msg.id);
+      if (!entry) return;
+      if (!Array.isArray(entry.likes)) entry.likes = [];
+      if (!Array.isArray(entry.dislikes)) entry.dislikes = [];
+      const vote = msg.vote === 'like' ? 'like' : msg.vote === 'dislike' ? 'dislike' : '';
+      entry.likes = entry.likes.filter((u) => u !== account.uid);
+      entry.dislikes = entry.dislikes.filter((u) => u !== account.uid);
+      if (vote === 'like') entry.likes.push(account.uid);
+      if (vote === 'dislike') entry.dislikes.push(account.uid);
+      persist();
+      broadcast({ t: 'dox-vote', id: entry.id, likes: entry.likes, dislikes: entry.dislikes });
+      return;
     }
   });
 

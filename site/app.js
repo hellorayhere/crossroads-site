@@ -85,10 +85,11 @@
   let pendingFileName = '';
   let pendingFileSize = 0;
   let dmPickerQuery = '';
+  let dmPickerFilter = 'all';
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.4.0';
+  const BUILD_VERSION = '7.5.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -540,6 +541,16 @@
         updateCounts();
         break;
 
+      case 'dox-vote': {
+        const entry = state.doxes.find((d) => d.id === msg.id);
+        if (entry) {
+          entry.likes = Array.isArray(msg.likes) ? msg.likes : [];
+          entry.dislikes = Array.isArray(msg.dislikes) ? msg.dislikes : [];
+          renderDoxes();
+        }
+        break;
+      }
+
       case 'presence':
         state.online = msg.online || [];
         renderPeople();
@@ -811,7 +822,7 @@
   });
 
   setupDisplay.addEventListener('input', () => {
-    $('setupDisplayCount').textContent = `${setupDisplay.value.length} / 24`;
+    $('setupDisplayCount').textContent = `${setupDisplay.value.length} / 10`;
     paintAvatar($('setupAvatar'), draftAvatar, setupDisplay.value || setupName.value, draftFrame);
   });
 
@@ -939,22 +950,22 @@
   function setTabBrand(name) {
     const brand = TAB_BRAND[name] || TAB_BRAND.chatroom;
     document.title = brand.title;
-    const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#f2b98f').trim();
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
-      '<rect width="64" height="64" rx="14" fill="' + accent + '"/>' +
-      '<text x="32" y="45" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="700" text-anchor="middle" fill="#111111">' +
-      brand.letter +
-      '</text></svg>';
+    /* The tab icon is the same mark shown on the loading screen, so every tab
+       keeps the Crossroads identity instead of a generated letter. */
+    const icon = 'favicon-192.png';
     let link = document.querySelector('link[rel="icon"][data-tab-brand]');
     if (!link) {
       link = document.createElement('link');
       link.rel = 'icon';
-      link.type = 'image/svg+xml';
+      link.type = 'image/png';
       link.setAttribute('data-tab-brand', '1');
       document.head.appendChild(link);
     }
-    link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    link.type = 'image/png';
+    link.href = icon;
+    document.querySelectorAll('link[rel="icon"]:not([data-tab-brand])').forEach((el) => {
+      el.parentNode.removeChild(el);
+    });
   }
 
   function activate(name) {
@@ -2548,6 +2559,10 @@
 
   function openDmPicker() {
     dmPickerQuery = '';
+    dmPickerFilter = 'all';
+    document.querySelectorAll('#dmPickerFilters .dm-chip').forEach((chip) => {
+      chip.classList.toggle('is-active', chip.dataset.filter === 'all');
+    });
     dmPickerResults = [];
     if ($('dmPickerSearch')) $('dmPickerSearch').value = '';
     $('dmPicker').hidden = false;
@@ -2581,12 +2596,18 @@
 
   function dmPickerMatches() {
     const query = dmPickerQuery.trim().toLowerCase();
-    if (!query) return dmPickerResults;
-    return dmPickerResults.filter(
-      (u) =>
+    return dmPickerResults.filter((u) => {
+      if (dmPickerFilter === 'online' && !findMember(u.uid)) return false;
+      if (dmPickerFilter === 'friends') {
+        const edge = friendEdge(u.uid);
+        if (!edge || edge.status !== 'accepted') return false;
+      }
+      if (!query) return true;
+      return (
         String(u.username || '').toLowerCase().includes(query) ||
         String(u.displayName || '').toLowerCase().includes(query)
-    );
+      );
+    });
   }
 
   function renderDmPicker() {
@@ -2756,6 +2777,15 @@
     if ($('friendsCount')) {
       $('friendsCount').textContent = all.length + (all.length === 1 ? ' friend' : ' friends');
     }
+    if ($('friendsTotal')) $('friendsTotal').textContent = String(all.length);
+    if ($('friendsOnline')) {
+      const onNow = all.filter(([uidValue]) => Boolean(findMember(uidValue))).length;
+      $('friendsOnline').textContent = String(onNow);
+    }
+    if ($('friendsPending')) {
+      const pending = Object.values(state.friends || {}).filter((e) => e && (e.status === 'in' || e.status === 'out')).length;
+      $('friendsPending').textContent = String(pending);
+    }
     if ($('friendsEmpty')) {
       $('friendsEmpty').hidden = items.length > 0;
       $('friendsEmpty').textContent = all.length
@@ -2846,6 +2876,10 @@
 
   if ($('dmNew')) $('dmNew').addEventListener('click', openDmPicker);
   if ($('friendsBtn')) $('friendsBtn').addEventListener('click', openFriends);
+  if ($('friendsFind')) $('friendsFind').addEventListener('click', () => {
+    closeFriends();
+    openDmPicker();
+  });
   if ($('friendsClose')) $('friendsClose').addEventListener('click', closeFriends);
   if ($('friendsScrim')) $('friendsScrim').addEventListener('click', closeFriends);
   if ($('friendsSearch')) {
@@ -2857,6 +2891,15 @@
   if ($('dmEmptyNew')) $('dmEmptyNew').addEventListener('click', openDmPicker);
   if ($('dmPickerClose')) $('dmPickerClose').addEventListener('click', closeDmPicker);
   if ($('dmPickerScrim')) $('dmPickerScrim').addEventListener('click', closeDmPicker);
+  document.querySelectorAll('#dmPickerFilters .dm-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      dmPickerFilter = chip.dataset.filter || 'all';
+      document.querySelectorAll('#dmPickerFilters .dm-chip').forEach((c) => {
+        c.classList.toggle('is-active', c === chip);
+      });
+      renderDmPicker();
+    });
+  });
   if ($('dmPickerSearch')) {
     $('dmPickerSearch').addEventListener('input', (event) => {
       dmPickerQuery = event.target.value || '';
@@ -2985,6 +3028,17 @@
   document.addEventListener('scroll', closeCtxMenu, true);
   window.addEventListener('resize', closeCtxMenu);
 
+  const THUMB_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10.5V21H4.2A1.2 1.2 0 0 1 3 19.8v-8.1A1.2 1.2 0 0 1 4.2 10.5H7Zm0 0 4.1-7.2a1.6 1.6 0 0 1 2.9 1.2l-.9 4.2h5.2a2 2 0 0 1 1.95 2.5l-1.6 7.4A2.4 2.4 0 0 1 16.3 21H7"/></svg>';
+  const THUMB_DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13.5V3h2.8A1.2 1.2 0 0 1 21 4.2v8.1a1.2 1.2 0 0 1-1.2 1.2H17Zm0 0-4.1 7.2a1.6 1.6 0 0 1-2.9-1.2l.9-4.2H5.7a2 2 0 0 1-1.95-2.5l1.6-7.4A2.4 2.4 0 0 1 7.7 3H17"/></svg>';
+
+  function doxLikes(d) {
+    return Array.isArray(d.likes) ? d.likes : [];
+  }
+
+  function doxDislikes(d) {
+    return Array.isArray(d.dislikes) ? d.dislikes : [];
+  }
+
   function renderDoxes() {
     const list = $('doxList');
     const query = ($('doxSearch').value || '').trim().toLowerCase();
@@ -2994,12 +3048,16 @@
       .filter((d) => {
         if (!query) return true;
         return (
-          d.title.toLowerCase().includes(query) ||
-          d.body.toLowerCase().includes(query) ||
-          d.name.toLowerCase().includes(query)
+          String(d.title || '').toLowerCase().includes(query) ||
+          String(d.body || '').toLowerCase().includes(query) ||
+          String(d.name || '').toLowerCase().includes(query)
         );
       })
-      .sort((a, b) => b.at - a.at);
+      .sort((a, b) => {
+        const diff = doxLikes(b).length - doxLikes(a).length;
+        if (diff) return diff;
+        return b.at - a.at;
+      });
 
     if (!items.length) {
       list.innerHTML = `<div class="empty"><div><p>${
@@ -3026,7 +3084,7 @@
       name.textContent = d.username ? '@' + d.username : d.name;
       const time = document.createElement('span');
       time.className = 'dox__time';
-      time.textContent = `${dateOf(d.at)} · ${timeOf(d.at)}`;
+      time.textContent = `${dateOf(d.at)} \u00b7 ${timeOf(d.at)}`;
       by.append(av, name, time);
       by.addEventListener('click', () => openProfileCard({
         uid: d.uid,
@@ -3071,7 +3129,42 @@
       body.className = 'dox__body';
       body.textContent = d.body;
 
-      card.append(head, title, body);
+      const likes = doxLikes(d);
+      const dislikes = doxDislikes(d);
+      const myVote = likes.includes(state.uid) ? 'like' : dislikes.includes(state.uid) ? 'dislike' : '';
+
+      const votes = document.createElement('div');
+      votes.className = 'dox__votes';
+
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.className = 'dox__vote dox__vote--up' + (myVote === 'like' ? ' is-on' : '');
+      up.setAttribute('aria-pressed', myVote === 'like' ? 'true' : 'false');
+      up.setAttribute('aria-label', 'Like this entry');
+      up.title = myVote === 'like' ? 'Remove your like' : 'Like this entry';
+      up.innerHTML = THUMB_UP + '<span class="dox__vote-n">' + likes.length + '</span>';
+      up.addEventListener('click', () => {
+        send({ t: 'dox-vote', id: d.id, vote: myVote === 'like' ? '' : 'like' });
+      });
+
+      const down = document.createElement('button');
+      down.type = 'button';
+      down.className = 'dox__vote dox__vote--down' + (myVote === 'dislike' ? ' is-on' : '');
+      down.setAttribute('aria-pressed', myVote === 'dislike' ? 'true' : 'false');
+      down.setAttribute('aria-label', 'Dislike this entry');
+      down.title = myVote === 'dislike' ? 'Remove your dislike' : 'Dislike this entry';
+      down.innerHTML = THUMB_DOWN + '<span class="dox__vote-n">' + dislikes.length + '</span>';
+      down.addEventListener('click', () => {
+        send({ t: 'dox-vote', id: d.id, vote: myVote === 'dislike' ? '' : 'dislike' });
+      });
+
+      const score = document.createElement('span');
+      score.className = 'dox__score';
+      score.textContent = 'Score ' + (likes.length - dislikes.length);
+
+      votes.append(up, down, score);
+
+      card.append(head, title, body, votes);
       list.appendChild(card);
     });
   }
@@ -3143,8 +3236,8 @@
     settingsDisplay.value = state.displayName;
     settingsBio.value = state.bio || '';
     $('settingsCount').textContent = `${state.username.length} / 15`;
-    $('settingsDisplayCount').textContent = `${state.displayName.length} / 24`;
-    $('settingsBioCount').textContent = `${(state.bio || '').length} / 280`;
+    $('settingsDisplayCount').textContent = `${state.displayName.length} / 10`;
+    $('settingsBioCount').textContent = `${(state.bio || '').length} / 15`;
     draftAvatar = state.avatar;
     draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
     draftBanner = state.banner || '';
@@ -3204,13 +3297,13 @@
   });
 
   settingsDisplay.addEventListener('input', () => {
-    $('settingsDisplayCount').textContent = `${settingsDisplay.value.length} / 24`;
+    $('settingsDisplayCount').textContent = `${settingsDisplay.value.length} / 10`;
     paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
     $('profileSaved').textContent = 'Unsaved';
   });
 
   settingsBio.addEventListener('input', () => {
-    $('settingsBioCount').textContent = `${settingsBio.value.length} / 280`;
+    $('settingsBioCount').textContent = `${settingsBio.value.length} / 15`;
     $('profileSaved').textContent = 'Unsaved';
   });
 
@@ -3666,6 +3759,28 @@
     }
   }
 
+  function linkifyInto(el, text) {
+    el.textContent = '';
+    /* Match full URLs, www. hosts, and bare domains such as "example.com"
+       or "example.com/path" so a short bio link is still clickable. */
+    const re = /(https?:\/\/[^\s]+|www\.[^\s]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)/gi;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const raw = m[0].replace(/[.,;:!?)\]]+$/, '');
+      const a = document.createElement('a');
+      a.className = 'pc-link';
+      a.href = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+      a.textContent = raw;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      el.appendChild(a);
+      last = m.index + raw.length;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+
   function renderProfileCard(merged) {
     const username = merged.username || '';
     const display = merged.displayName || (merged.name && merged.name !== username ? merged.name : '');
@@ -3690,8 +3805,8 @@
     });
 
     const bio = (isSelf ? state.bio : merged.bio) || '';
-    $('pcBio').textContent = bio || (isSelf ? 'No bio yet — add one in Settings.' : 'No bio set.');
-    $('pcBio').classList.toggle('is-empty', !bio);
+    if (bio) linkifyInto($('pcBio'), bio);
+    else $('pcBio').textContent = isSelf ? 'No bio yet \u2014 add one in Settings.' : 'No bio set.';
 
     const online = Boolean(merged.uid && findMember(merged.uid));
     const status = $('pcStatus');
@@ -3704,6 +3819,7 @@
 
     const joined = merged.createdAt || (isSelf ? state.createdAt : 0);
     $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
+    if ($('pcPresence')) $('pcPresence').textContent = online ? 'Online now' : 'Offline';
     $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
 
     $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
@@ -3748,6 +3864,7 @@
       const hide = isSelf || !merged.uid;
       friendBtn.hidden = hide;
       blockBtn.hidden = hide;
+      if ($('pcMessage')) $('pcMessage').hidden = hide;
       if (note) note.hidden = hide;
       if (!hide) {
         if (edge && edge.status === 'accepted') friendBtn.textContent = 'Unfriend';
@@ -3839,6 +3956,15 @@
 
   $('profileCardClose').addEventListener('click', closeProfileCard);
   $('profileCardScrim').addEventListener('click', closeProfileCard);
+
+  if ($('pcMessage')) {
+    $('pcMessage').addEventListener('click', () => {
+      const uidValue = profileCardUid;
+      if (!uidValue) return;
+      closeProfileCard();
+      openDm(uidValue);
+    });
+  }
 
   $('pcCopy').addEventListener('click', async () => {
     const handle = $('pcHandle').textContent || '';
@@ -4927,6 +5053,21 @@
         codeInput.focus();
       }
     });
+
+    /* The desktop placeholder is too long for a phone composer, where the
+       send button eats most of the row. Swap in a short one below 560px. */
+    const composerInput = document.getElementById('messageInput');
+    if (composerInput) {
+      const shortPlaceholder = 'Write a message\u2026';
+      const longPlaceholder = composerInput.placeholder;
+      const fitPlaceholder = () => {
+        composerInput.placeholder = window.matchMedia('(max-width: 560px)').matches
+          ? shortPlaceholder
+          : longPlaceholder;
+      };
+      fitPlaceholder();
+      window.addEventListener('resize', fitPlaceholder);
+    }
 
     window.addEventListener('beforeunload', () => {
       if (ws) ws.close();

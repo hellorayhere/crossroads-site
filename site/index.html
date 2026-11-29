@@ -9,13 +9,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.4.0" />
-<link rel="stylesheet" href="v6.css?v=7.4.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.4.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.4.0" />
-<link rel="stylesheet" href="v7.css?v=7.4.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.4.0" />
+<link rel="stylesheet" href="styles.css?v=7.5.0" />
+<link rel="stylesheet" href="v6.css?v=7.5.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.5.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.5.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.5.0" />
+<link rel="stylesheet" href="v7.css?v=7.5.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.5.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.5.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -52,7 +53,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.4.0</span>
+      <span>Build 7.5.0</span>
     </div>
   </div>
 </div>
@@ -102,7 +103,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.4.0</span>
+      <span class="auth__foot-item">Build 7.5.0</span>
     </div>
   </div>
 
@@ -167,13 +168,13 @@
 
           <div class="label-row">
             <label for="setupDisplay">Display name <span class="opt">optional</span></label>
-            <span class="label-meta" id="setupDisplayCount">0 / 24</span>
+            <span class="label-meta" id="setupDisplayCount">0 / 10</span>
           </div>
           <input
             class="input"
             id="setupDisplay"
             type="text"
-            maxlength="24"
+            maxlength="10"
             autocomplete="nickname"
             spellcheck="false"
             placeholder="Shown instead of your username"
@@ -238,7 +239,8 @@
         Chatroom <span class="tab__count" id="countChat">0</span>
       </button>
       <button class="tab" role="tab" aria-selected="false" data-tab="dms" id="tab-dms">
-        Direct Messages <span class="tab__count" id="countDms">0</span>
+        <span class="tab__long">Direct Messages</span><span class="tab__short">DMs</span>
+        <span class="tab__count" id="countDms">0</span>
       </button>
       <button class="tab" role="tab" aria-selected="false" data-tab="submit" id="tab-submit">Log Submit</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="doxes" id="tab-doxes">
@@ -657,15 +659,15 @@
 
             <div class="label-row">
               <label for="settingsDisplay">Display name <span class="opt">optional</span></label>
-              <span class="label-meta" id="settingsDisplayCount">0 / 24</span>
+              <span class="label-meta" id="settingsDisplayCount">0 / 10</span>
             </div>
-            <input class="input" id="settingsDisplay" type="text" maxlength="24" spellcheck="false" autocomplete="nickname" placeholder="Leave blank to use your username" />
+            <input class="input" id="settingsDisplay" type="text" maxlength="10" spellcheck="false" autocomplete="nickname" placeholder="Leave blank to use your username" />
 
             <div class="label-row">
               <label for="settingsBio">Bio <span class="opt">optional</span></label>
-              <span class="label-meta" id="settingsBioCount">0 / 280</span>
+              <span class="label-meta" id="settingsBioCount">0 / 15</span>
             </div>
-            <textarea class="input input--area" id="settingsBio" maxlength="280" rows="3" spellcheck="false" placeholder="Anything you want on your card — links, notes, a line about yourself."></textarea>
+            <textarea class="input input--area" id="settingsBio" maxlength="15" rows="2" spellcheck="false" placeholder="Anything you want on your card — links, notes, a line about yourself."></textarea>
             <p class="hint">Shown on your profile card when someone taps your name.</p>
 
             <div class="card__actions">
@@ -709,8 +711,8 @@
               <span class="label-meta" id="colorState">Theme default</span>
             </div>
             <div class="colors" id="colorGrid" role="radiogroup" aria-label="Profile colour">
-              <button type="button" class="color" data-accent="#101010" role="radio" aria-checked="false">
-                <span class="color__dot" style="--c: #101010"></span><span class="color__label">Black</span>
+              <button type="button" class="color" data-accent="#000000" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #000000"></span><span class="color__label">Black</span>
               </button>
               <button type="button" class="color" data-accent="#f2b98f" role="radio" aria-checked="false">
                 <span class="color__dot" style="--c: #f2b98f"></span><span class="color__label">Ember</span>
@@ -935,14 +937,25 @@
         <p class="profilecard__display" id="pcDisplay"></p>
         <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
       </div>
+      <span class="profilecard__status" id="pcStatus"><span class="dot"></span>Offline</span>
     </div>
     <p class="profilecard__bio" id="pcBio"></p>
-    <div class="profilecard__meta">
-      <span class="profilecard__chip" id="pcStatus"><span class="dot"></span>Offline</span>
-      <span class="profilecard__chip" id="pcJoined">—</span>
-      <span class="profilecard__chip profilecard__chip--mono" id="pcUid">—</span>
+    <div class="profilecard__stats">
+      <div class="profilecard__stat">
+        <span class="profilecard__stat-k">Member since</span>
+        <span class="profilecard__stat-v" id="pcJoined">&mdash;</span>
+      </div>
+      <div class="profilecard__stat">
+        <span class="profilecard__stat-k">Member ID</span>
+        <span class="profilecard__stat-v profilecard__stat-v--mono" id="pcUid">&mdash;</span>
+      </div>
+      <div class="profilecard__stat">
+        <span class="profilecard__stat-k">Presence</span>
+        <span class="profilecard__stat-v" id="pcPresence">Offline</span>
+      </div>
     </div>
     <div class="profilecard__actions">
+      <button type="button" class="btn btn--solid btn--sm" id="pcMessage">Message</button>
       <button type="button" class="btn btn--solid btn--sm" id="pcFriend">Add friend</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcBlock">Block</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcCopy">Copy @handle</button>
@@ -951,106 +964,164 @@
   </div>
 </div>
 
-<div class="dmpicker" id="dmPicker" hidden>
-  <div class="dmpicker__scrim" id="dmPickerScrim"></div>
-  <div class="dmpicker__card" role="dialog" aria-modal="true" aria-labelledby="dmPickerTitle">
-    <div class="dmpicker__head">
-      <div class="dmpicker__heading">
-        <h3 class="dmpicker__title" id="dmPickerTitle">New direct message</h3>
-        <p class="dmpicker__sub">Every registered member is listed here, online or not. Pick someone to open a private thread.</p>
+<div class="dm-page" id="dmPicker" hidden>
+  <div class="dm-page__scrim" id="dmPickerScrim"></div>
+  <div class="dm-page__sheet" role="dialog" aria-modal="true" aria-labelledby="dmPickerTitle">
+    <header class="dm-page__head">
+      <button type="button" class="dm-page__back" id="dmPickerClose" aria-label="Back to messages">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+        <span>Messages</span>
+      </button>
+      <div class="dm-page__heading">
+        <h3 class="dm-page__title" id="dmPickerTitle">New message</h3>
+        <p class="dm-page__sub">Every registered member is listed here, online or not. Pick someone to open a private thread.</p>
       </div>
-      <button type="button" class="dmpicker__close" id="dmPickerClose" aria-label="Close">Close</button>
+      <span class="dm-page__badge" id="dmPickerCount">0 members</span>
+    </header>
+    <div class="dm-page__body">
+      <div class="dm-page__search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input type="search" id="dmPickerSearch" placeholder="Search by username or display name&hellip;" aria-label="Search members" autocomplete="off" />
+      </div>
+      <div class="dm-page__filters" id="dmPickerFilters">
+        <button type="button" class="dm-chip is-active" data-filter="all">All members</button>
+        <button type="button" class="dm-chip" data-filter="online">Online now</button>
+        <button type="button" class="dm-chip" data-filter="friends">Friends</button>
+      </div>
+      <ul class="dmpicker__list" id="dmPickerList"></ul>
+      <p class="dmpicker__empty" id="dmPickerEmpty" hidden>No members match that search. Check the spelling, or search by @handle instead of display name.</p>
     </div>
-    <div class="dmpicker__search">
-      <input type="search" id="dmPickerSearch" placeholder="Search by username or display name…" aria-label="Search members" autocomplete="off" />
-      <span class="dmpicker__count" id="dmPickerCount">0 members</span>
-    </div>
-    <ul class="dmpicker__list" id="dmPickerList"></ul>
-    <p class="dmpicker__empty" id="dmPickerEmpty" hidden>No members match that search. Check the spelling, or search by @handle instead of display name.</p>
-    <div class="dmpicker__foot">
-      <span>Members who turned off message requests can still be found, but a new thread may be declined.</span>
-    </div>
+    <footer class="dm-page__foot">
+      <span class="dm-page__note">Members who turned off message requests can still be found, but a new thread may be declined.</span>
+    </footer>
   </div>
 </div>
 
-<div class="dmsettings" id="dmSettings" hidden>
-  <div class="dmsettings__scrim" id="dmSettingsScrim"></div>
-  <div class="dmsettings__card" role="dialog" aria-modal="true" aria-labelledby="dmSettingsTitle">
-    <div class="dmsettings__head">
-      <div>
-        <h3 class="dmsettings__title" id="dmSettingsTitle">Direct message settings</h3>
-        <p class="dmsettings__sub">These preferences apply to your account on every device.</p>
+<div class="dm-page" id="dmSettings" hidden>
+  <div class="dm-page__scrim" id="dmSettingsScrim"></div>
+  <div class="dm-page__sheet" role="dialog" aria-modal="true" aria-labelledby="dmSettingsTitle">
+    <header class="dm-page__head">
+      <button type="button" class="dm-page__back" id="dmSettingsClose" aria-label="Back to messages">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+        <span>Messages</span>
+      </button>
+      <div class="dm-page__heading">
+        <h3 class="dm-page__title" id="dmSettingsTitle">Direct message settings</h3>
+        <p class="dm-page__sub">These preferences apply to your account on every device.</p>
       </div>
-      <button type="button" class="dmsettings__close" id="dmSettingsClose" aria-label="Close">Close</button>
+      <span class="dm-page__badge" id="dmSettingsSaved">Saved</span>
+    </header>
+    <div class="dm-page__body">
+      <section class="dm-group">
+        <div class="dm-group__head">
+          <h4>Messaging</h4>
+          <p>Who can reach you, and how conversations behave.</p>
+        </div>
+        <label class="dm-row">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Message requests</span>
+            <span class="dm-row__note">Allow members you have never spoken to to open a new conversation with you.</span>
+          </span>
+          <input type="checkbox" class="switch" id="prefRequests" data-pref="requests" />
+        </label>
+        <label class="dm-row">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Read receipts</span>
+            <span class="dm-row__note">Let the other member see when you have opened their message.</span>
+          </span>
+          <input type="checkbox" class="switch" id="prefReceipts" data-pref="receipts" />
+        </label>
+        <label class="dm-row">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Message sounds</span>
+            <span class="dm-row__note">Play a short tone when a direct message arrives while the tab is open.</span>
+          </span>
+          <input type="checkbox" class="switch" id="prefSounds" data-pref="sounds" />
+        </label>
+      </section>
+
+      <section class="dm-group">
+        <div class="dm-group__head">
+          <h4>Media & links</h4>
+          <p>How attachments and shared links are shown in a thread.</p>
+        </div>
+        <label class="dm-row">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Link previews</span>
+            <span class="dm-row__note">Render a card with the title, description and image for links you receive.</span>
+          </span>
+          <input type="checkbox" class="switch" id="prefEmbeds" data-pref="embeds" />
+        </label>
+        <label class="dm-row">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Auto-load media</span>
+            <span class="dm-row__note">Download images and video automatically. Turn off to load them only when clicked.</span>
+          </span>
+          <input type="checkbox" class="switch" id="prefMedia" data-pref="media" />
+        </label>
+      </section>
+
+      <section class="dm-group">
+        <div class="dm-group__head">
+          <h4>Blocked members</h4>
+          <p>Blocked members cannot message you or send a friend request.</p>
+        </div>
+        <div class="dm-row dm-row--static">
+          <span class="dm-row__copy">
+            <span class="dm-row__label">Your block list</span>
+            <span class="dm-row__note" id="dmBlockedSummary">Nobody is blocked. Open a profile or conversation to block someone.</span>
+          </span>
+          <button type="button" class="btn btn--quiet btn--sm" id="dmUnblockAll">Unblock all</button>
+        </div>
+      </section>
     </div>
-    <div class="dmsettings__body">
-      <label class="dmsettings__row">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Message requests</span>
-          <span class="dmsettings__note">Allow members you have never spoken to to open a new conversation with you.</span>
-        </span>
-        <input type="checkbox" class="switch" id="prefRequests" data-pref="requests" />
-      </label>
-      <label class="dmsettings__row">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Read receipts</span>
-          <span class="dmsettings__note">Let the other member see when you have opened their message.</span>
-        </span>
-        <input type="checkbox" class="switch" id="prefReceipts" data-pref="receipts" />
-      </label>
-      <label class="dmsettings__row">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Message sounds</span>
-          <span class="dmsettings__note">Play a short tone when a direct message arrives while the tab is open.</span>
-        </span>
-        <input type="checkbox" class="switch" id="prefSounds" data-pref="sounds" />
-      </label>
-      <label class="dmsettings__row">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Link previews</span>
-          <span class="dmsettings__note">Render a card with the title, description and image for links you receive.</span>
-        </span>
-        <input type="checkbox" class="switch" id="prefEmbeds" data-pref="embeds" />
-      </label>
-      <label class="dmsettings__row">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Auto-load media</span>
-          <span class="dmsettings__note">Download images and video automatically. Turn off to load them only when clicked.</span>
-        </span>
-        <input type="checkbox" class="switch" id="prefMedia" data-pref="media" />
-      </label>
-      <div class="dmsettings__row dmsettings__row--static">
-        <span class="dmsettings__copy">
-          <span class="dmsettings__label">Blocked members</span>
-          <span class="dmsettings__note" id="dmBlockedSummary">Nobody is blocked. Open a profile or conversation to block someone.</span>
-        </span>
-        <button type="button" class="btn btn--quiet btn--sm" id="dmUnblockAll">Unblock all</button>
-      </div>
-    </div>
-    <div class="dmsettings__foot">
-      <span class="dmsettings__saved" id="dmSettingsSaved">Saved automatically</span>
+    <footer class="dm-page__foot">
+      <span class="dm-page__note">Changes save automatically.</span>
       <button type="button" class="btn btn--solid btn--sm" id="dmSettingsDone">Done</button>
-    </div>
+    </footer>
   </div>
 </div>
 
-<div class="friends" id="friendsPanel" hidden>
-  <div class="friends__scrim" id="friendsScrim"></div>
-  <div class="friends__card" role="dialog" aria-modal="true" aria-labelledby="friendsTitle">
-    <div class="friends__head">
-      <div>
-        <h3 class="friends__title" id="friendsTitle">Friends</h3>
-        <p class="friends__sub">People you have added. Open a profile or start a conversation.</p>
+<div class="dm-page" id="friendsPanel" hidden>
+  <div class="dm-page__scrim" id="friendsScrim"></div>
+  <div class="dm-page__sheet" role="dialog" aria-modal="true" aria-labelledby="friendsTitle">
+    <header class="dm-page__head">
+      <button type="button" class="dm-page__back" id="friendsClose" aria-label="Back to messages">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+        <span>Messages</span>
+      </button>
+      <div class="dm-page__heading">
+        <h3 class="dm-page__title" id="friendsTitle">Friends</h3>
+        <p class="dm-page__sub">People you have added. Open a profile or start a conversation.</p>
       </div>
-      <button type="button" class="friends__close" id="friendsClose" aria-label="Close">Close</button>
+      <button type="button" class="btn btn--solid btn--sm" id="friendsFind">Find people</button>
+    </header>
+    <div class="dm-page__body">
+      <div class="dm-stats">
+        <div class="dm-stat">
+          <span class="dm-stat__k">Total friends</span>
+          <span class="dm-stat__v" id="friendsTotal">0</span>
+        </div>
+        <div class="dm-stat">
+          <span class="dm-stat__k">Online now</span>
+          <span class="dm-stat__v" id="friendsOnline">0</span>
+        </div>
+        <div class="dm-stat">
+          <span class="dm-stat__k">Pending requests</span>
+          <span class="dm-stat__v" id="friendsPending">0</span>
+        </div>
+      </div>
+      <div class="dm-page__search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input type="search" id="friendsSearch" placeholder="Search friends&hellip;" aria-label="Search friends" autocomplete="off" />
+        <span class="dm-page__badge dm-page__badge--inline" id="friendsCount">0 friends</span>
+      </div>
+      <ul class="friends__list" id="friendsList"></ul>
+      <p class="friends__empty" id="friendsEmpty" hidden>You have not added anyone yet. Open a member's profile and choose Add friend.</p>
     </div>
-    <div class="friends__search">
-      <input type="search" id="friendsSearch" placeholder="Search friends…" aria-label="Search friends" autocomplete="off" />
-      <span class="friends__count" id="friendsCount">0 friends</span>
-    </div>
-    <ul class="friends__list" id="friendsList"></ul>
-    <p class="friends__empty" id="friendsEmpty" hidden>You have not added anyone yet. Open a member's profile and choose Add friend.</p>
-    <div class="friends__foot"><span>Friends can message you even when message requests are off.</span></div>
+    <footer class="dm-page__foot">
+      <span class="dm-page__note">Friends can message you even when message requests are off.</span>
+    </footer>
   </div>
 </div>
 
@@ -1069,6 +1140,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.4.0"></script>
+<script src="app.js?v=7.5.0"></script>
 </body>
 </html>
