@@ -13,8 +13,8 @@
 <link rel="stylesheet" href="v6.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.2.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.3.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.1.0" />
-<link rel="stylesheet" href="v7.css?v=7.1.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.2.0" />
+<link rel="stylesheet" href="v7.css?v=7.2.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -52,7 +52,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.1.0</span>
+      <span>Build 7.2.0</span>
     </div>
   </div>
 </div>
@@ -103,7 +103,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.1.0</span>
+      <span class="auth__foot-item">Build 7.2.0</span>
     </div>
   </div>
 
@@ -302,6 +302,7 @@
                 <span class="composer__reply-name" id="replyName"></span>
                 <span class="composer__reply-text" id="replyText"></span>
               </span>
+              <span class="composer__reply-thumb" id="replyThumb" hidden></span>
               <button type="button" class="composer__preview-x" id="replyClear" aria-label="Cancel reply">Cancel</button>
             </div>
             <div class="composer__preview" id="mediaPreview" hidden>
@@ -374,10 +375,14 @@
           <div class="dm__search">
             <input type="search" id="dmSearch" placeholder="Search conversations…" aria-label="Search conversations" />
           </div>
-          <ul class="dm__list" id="dmList"></ul>
-          <div class="dm__side-foot">
-            <span class="dm__side-hint">Right-click a conversation for options</span>
+          <div class="dm__pending" id="dmPending" hidden>
+            <div class="dm__pending-head">
+              <span>Pending</span>
+              <span class="dm__pending-count" id="dmPendingCount">0</span>
+            </div>
+            <ul class="dm__pending-list" id="dmPendingList"></ul>
           </div>
+          <ul class="dm__list" id="dmList"></ul>
         </aside>
 
         <div class="dm__main">
@@ -387,7 +392,7 @@
             <div class="dm__empty-facts">
               <div class="dm__empty-fact"><span class="dm__empty-k">Private</span><span class="dm__empty-v">Only you and the other member can read a thread.</span></div>
               <div class="dm__empty-fact"><span class="dm__empty-k">Attachments</span><span class="dm__empty-v">Images, GIFs, video and files up to 250 MB.</span></div>
-              <div class="dm__empty-fact"><span class="dm__empty-k">Control</span><span class="dm__empty-v">Right-click a conversation to block, close or mute it.</span></div>
+              <div class="dm__empty-fact"><span class="dm__empty-k">Control</span><span class="dm__empty-v">Open a conversation to block or close it at any time.</span></div>
             </div>
             <button type="button" class="btn btn--solid btn--sm" id="dmEmptyNew">New message</button>
           </div>
@@ -710,6 +715,37 @@
             <div class="divider"></div>
 
             <div class="label-row">
+              <label>Profile colour</label>
+              <span class="label-meta" id="colorState">Theme default</span>
+            </div>
+            <div class="colors" id="colorGrid" role="radiogroup" aria-label="Profile colour">
+              <button type="button" class="color" data-accent="#101010" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #101010"></span><span class="color__label">Black</span>
+              </button>
+              <button type="button" class="color" data-accent="#f2b98f" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #f2b98f"></span><span class="color__label">Ember</span>
+              </button>
+              <button type="button" class="color" data-accent="#7fb0e8" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #7fb0e8"></span><span class="color__label">Midnight</span>
+              </button>
+              <button type="button" class="color" data-accent="#8fd0a8" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #8fd0a8"></span><span class="color__label">Forest</span>
+              </button>
+              <button type="button" class="color" data-accent="#c3a3ef" role="radio" aria-checked="false">
+                <span class="color__dot" style="--c: #c3a3ef"></span><span class="color__label">Violet</span>
+              </button>
+            </div>
+            <div class="color-custom">
+              <label class="color-wheel">
+                <input type="color" id="accentWheel" value="#f2b98f" aria-label="Custom profile colour" />
+                <span>Custom colour</span>
+              </label>
+              <span class="color-custom__hex" id="accentHex">Theme default</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="label-row">
               <label>Website background</label>
               <span class="label-meta" id="bgState">None</span>
             </div>
@@ -896,9 +932,12 @@
       <span class="profilecard__chip profilecard__chip--mono" id="pcUid">—</span>
     </div>
     <div class="profilecard__actions">
+      <button type="button" class="btn btn--solid btn--sm" id="pcFriend">Add friend</button>
+      <button type="button" class="btn btn--quiet btn--sm" id="pcBlock">Block</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcCopy">Copy @handle</button>
       <button type="button" class="btn btn--quiet btn--sm" id="pcMention" hidden>Mention</button>
     </div>
+    <p class="profilecard__note" id="pcNote" hidden></p>
   </div>
 </div>
 
@@ -975,7 +1014,7 @@
       <div class="dmsettings__row dmsettings__row--static">
         <span class="dmsettings__copy">
           <span class="dmsettings__label">Blocked members</span>
-          <span class="dmsettings__note" id="dmBlockedSummary">Nobody is blocked. Right-click a conversation to block someone.</span>
+          <span class="dmsettings__note" id="dmBlockedSummary">Nobody is blocked. Open a profile or conversation to block someone.</span>
         </span>
         <button type="button" class="btn btn--quiet btn--sm" id="dmUnblockAll">Unblock all</button>
       </div>
@@ -1004,6 +1043,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.1.0"></script>
+<script src="app.js?v=7.2.0"></script>
 </body>
 </html>

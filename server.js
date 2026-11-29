@@ -13,7 +13,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.1.0';
+const BUILD = '7.2.0';
 
 const LIMITS = {
   username: 15,
@@ -83,6 +83,11 @@ const PURGE_ACCOUNT_UIDS = new Set([
   'af851e9d2470660dfd', // bravo3937
   '5a8fb6d193452e6ac6', // alpha9642
   'bd6ec093c79bb4819b', // bravo9642
+  'af1b6f813bb3c8bf9c', // kade
+  'a62418e2a0d4913e11', // rin
+  '4c4c9bb2bbd90162ca', // tomb1
+  'fd23126c4f35425927', // tomb2
+  '35055f1b52ac18167f', // voss
 ]);
 
 /* Entries the owner asked to be removed. Matched by immutable id so a stale
@@ -94,6 +99,29 @@ const PURGE_DOX_IDS = new Set([
 /* ---------------------------------------------------------------- state -- */
 
 let state = { messages: [], dms: [], doxes: [], accounts: {}, sessions: {}, webhooks: {}, blocks: {} };
+
+const ACCENT_RE = /^#[0-9a-f]{6}$/i;
+
+/** The member's chosen profile colour, or '' to inherit the theme accent. */
+function accentOf(account) {
+  return account && ACCENT_RE.test(account.accent || '') ? account.accent : '';
+}
+
+/** Friend edges are stored per account as { [uid]: { status, at } } where
+ *  status is 'out' (request sent), 'in' (request received) or 'accepted'. */
+function friendsOf(account) {
+  const out = {};
+  const src = account && account.friends;
+  if (!src || typeof src !== 'object') return out;
+  for (const [uidValue, rec] of Object.entries(src)) {
+    if (!rec || typeof rec !== 'object') continue;
+    const status =
+      rec.status === 'accepted' ? 'accepted' : rec.status === 'in' ? 'in' : rec.status === 'out' ? 'out' : '';
+    if (!status) continue;
+    out[uidValue] = { status, at: Number(rec.at) || 0 };
+  }
+  return out;
+}
 
 function sanitizeState(target) {
   if (!target || typeof target !== 'object') return { removed: 0 };
@@ -118,7 +146,19 @@ function sanitizeState(target) {
 
   for (const key of Object.keys(target.accounts)) {
     const acc = target.accounts[key];
-    if (!acc || PURGE_ACCOUNT_UIDS.has(acc.uid)) delete target.accounts[key];
+    if (!acc || PURGE_ACCOUNT_UIDS.has(acc.uid)) {
+      delete target.accounts[key];
+      continue;
+    }
+    acc.friends = friendsOf(acc);
+  }
+  /* Drop friend edges that point at accounts which no longer exist. */
+  const live = new Set(Object.values(target.accounts).map((a) => a && a.uid));
+  for (const acc of Object.values(target.accounts)) {
+    if (!acc || !acc.friends) continue;
+    for (const uidValue of Object.keys(acc.friends)) {
+      if (!live.has(uidValue) || uidValue === acc.uid) delete acc.friends[uidValue];
+    }
   }
   for (const tokenKey of Object.keys(target.sessions)) {
     if (!target.accounts[target.sessions[tokenKey]]) delete target.sessions[tokenKey];
@@ -250,6 +290,7 @@ function publicProfile(account) {
     avatarX: account.avatarX == null ? 50 : account.avatarX,
     avatarY: account.avatarY == null ? 50 : account.avatarY,
     theme: THEMES.includes(account.theme) ? account.theme : DEFAULT_THEME,
+    accent: accentOf(account),
     background: storage.present(account.background || ''),
     bgZoom: account.bgZoom || 100,
     banner: storage.present(account.banner || ''),
@@ -326,6 +367,7 @@ function online() {
         bannerZoom: acc.bannerZoom || 100,
         bannerX: acc.bannerX == null ? 50 : acc.bannerX,
         bannerY: acc.bannerY == null ? 50 : acc.bannerY,
+        accent: accentOf(acc),
         createdAt: acc.createdAt || 0,
         joinedAt: meta.joinedAt,
         connections: 1,
@@ -359,11 +401,15 @@ function broadcast(payload, skip) {
 }
 
 function presentMessage(entry) {
-  return { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  const out = { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  if (out.reply && out.reply.media) out.reply = { ...out.reply, media: storage.present(out.reply.media) };
+  return out;
 }
 
 function presentDm(entry) {
-  return { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  const out = { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  if (out.reply && out.reply.media) out.reply = { ...out.reply, media: storage.present(out.reply.media) };
+  return out;
 }
 
 function sendToUid(uidValue, payload) {
@@ -396,6 +442,7 @@ function snapshot(account) {
       ? state.dms.filter((m) => m.from === account.uid || m.to === account.uid).slice(-LIMITS.dms).map(presentDm)
       : [],
     blocks: account ? state.blocks[account.uid] || [] : [],
+    friends: account ? friendsOf(account) : {},
     dmPrefs: dmPrefsOf(account),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
@@ -483,6 +530,8 @@ app.post('/api/register', async (req, res) => {
     avatarX: clampNum(body.avatarX, 0, 100, 50),
     avatarY: clampNum(body.avatarY, 0, 100, 50),
     theme: THEMES.includes(body.theme) ? body.theme : DEFAULT_THEME,
+    accent: ACCENT_RE.test(body.accent || '') ? String(body.accent) : '',
+    friends: {},
     background: '',
     bgZoom: 100,
     bgX: 50,
@@ -664,6 +713,8 @@ app.get('/api/members', (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const self = String(req.query.self || '');
   const live = new Set(online().map((u) => u.uid));
+  const me = self ? accountByUid(self) : null;
+  const myFriends = me ? friendsOf(me) : {};
   const members = Object.values(state.accounts)
     .filter((a) => a && a.uid && a.uid !== self)
     .filter((a) => {
@@ -684,8 +735,10 @@ app.get('/api/members', (req, res) => {
       avatarX: a.avatarX == null ? 50 : a.avatarX,
       avatarY: a.avatarY == null ? 50 : a.avatarY,
       createdAt: a.createdAt || 0,
+      accent: accentOf(a),
       online: live.has(a.uid),
       accepting: dmPrefsOf(a).requests !== false,
+      friend: myFriends[a.uid] ? myFriends[a.uid].status : '',
     }))
     .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || String(a.name).localeCompare(String(b.name)))
     .slice(0, 80);
@@ -988,8 +1041,55 @@ wss.on('connection', (ws) => {
     if (msg.t === 'theme') {
       const theme = THEMES.includes(msg.theme) ? msg.theme : DEFAULT_THEME;
       account.theme = theme;
+      if (msg.accent !== undefined) {
+        account.accent = ACCENT_RE.test(msg.accent || '') ? String(msg.accent).toLowerCase() : '';
+      }
       persist();
-      send(ws, { t: 'theme-ok', theme });
+      send(ws, { t: 'theme-ok', theme, accent: accentOf(account) });
+      return;
+    }
+
+    /* ---- friends ---- */
+    if (msg.t === 'friend') {
+      const target = typeof msg.uid === 'string' ? accountByUid(msg.uid) : null;
+      if (!target || target.uid === account.uid) return;
+      const mine = friendsOf(account);
+      const theirs = friendsOf(target);
+      account.friends = mine;
+      target.friends = theirs;
+      const edge = mine[target.uid];
+      const action = msg.action;
+      if (action === 'request') {
+        if (edge && (edge.status === 'accepted' || edge.status === 'out')) {
+          send(ws, { t: 'friends', friends: mine });
+          return;
+        }
+        if (blockedBetween(account.uid, target.uid)) {
+          send(ws, { t: 'error', message: 'You cannot add someone you have blocked.' });
+          return;
+        }
+        const at = Date.now();
+        if (edge && edge.status === 'in') {
+          mine[target.uid] = { status: 'accepted', at };
+          theirs[account.uid] = { status: 'accepted', at };
+        } else {
+          mine[target.uid] = { status: 'out', at };
+          theirs[account.uid] = { status: 'in', at };
+        }
+      } else if (action === 'accept') {
+        if (!edge || edge.status !== 'in') return;
+        const at = Date.now();
+        mine[target.uid] = { status: 'accepted', at };
+        theirs[account.uid] = { status: 'accepted', at };
+      } else if (action === 'decline' || action === 'remove') {
+        delete mine[target.uid];
+        delete theirs[account.uid];
+      } else {
+        return;
+      }
+      persist();
+      send(ws, { t: 'friends', friends: mine });
+      sendToUid(target.uid, { t: 'friends', friends: theirs });
       return;
     }
 
@@ -1117,8 +1217,15 @@ wss.on('connection', (ws) => {
             name: target.name,
             text: (target.text || (target.media ? (target.mediaKind === 'file' ? 'File attachment' : target.mediaKind === 'video' ? 'Video attachment' : 'Image attachment') : '')).slice(0, LIMITS.reply),
             avatar: target.avatar || '',
+            avatarZoom: target.avatarZoom || 100,
+            avatarX: target.avatarX == null ? 50 : target.avatarX,
+            avatarY: target.avatarY == null ? 50 : target.avatarY,
+            accent: accentOf(accountByUid(target.uid) || {}),
             username: target.username || '',
+            media: target.media || '',
             mediaKind: target.mediaKind || '',
+            fileName: target.fileName || '',
+            fileSize: target.fileSize || 0,
           };
         }
       }
@@ -1262,8 +1369,18 @@ wss.on('connection', (ws) => {
       if (msg.blocked) list.add(target.uid);
       else list.delete(target.uid);
       state.blocks[account.uid] = [...list];
+      if (msg.blocked) {
+        const mine = friendsOf(account);
+        const theirs = friendsOf(target);
+        delete mine[target.uid];
+        delete theirs[account.uid];
+        account.friends = mine;
+        target.friends = theirs;
+        sendToUid(target.uid, { t: 'friends', friends: theirs });
+      }
       persist();
       send(ws, { t: 'dm-blocks', blocks: state.blocks[account.uid] });
+      send(ws, { t: 'friends', friends: friendsOf(account) });
       return;
     }
 

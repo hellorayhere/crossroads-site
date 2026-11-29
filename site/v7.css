@@ -1709,3 +1709,339 @@ body.is-calm .boot__fill { animation: none; }
 }
 #attachBtn:hover,
 #dmAttachBtn:hover { color: var(--text); }
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   v7.2 — pending friends, profile colours, reply thumbnails, DM headroom,
+   mini-profile avatar, boot animation always-on
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* ── boot loader: the ring + bar always animate, even with reduced motion ── */
+body.is-calm .boot__ring,
+body.is-calm .boot__ring::after,
+body.is-calm .boot__fill { animation-duration: 1.15s, 1.8s, 1.35s; animation-iteration-count: infinite; }
+body.is-calm .boot__ring { animation: bootSpin 1.15s linear infinite !important; }
+body.is-calm .boot__ring::after { animation: bootSpin 1.8s linear infinite reverse !important; }
+body.is-calm .boot__fill { animation: bootSlide 1.35s ease-in-out infinite !important; }
+body.is-calm .boot__panel { animation: bootRise 0.5s cubic-bezier(0.22, 0.61, 0.24, 1) both !important; }
+
+/* ── Direct Messages: give the New / Settings buttons their own roomy row ── */
+.dm__side-head {
+  flex-wrap: wrap;
+  row-gap: 10px;
+  padding: 16px 16px 12px;
+  align-items: center;
+}
+.dm__side-title { flex: 1 1 auto; min-width: 0; }
+.dm__side-tools {
+  flex: 1 1 100%;
+  margin-left: 0;
+  gap: 8px;
+  justify-content: stretch;
+}
+.dm__new,
+.dm__gear {
+  flex: 1 1 0;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.dm__new { color: var(--accent); }
+
+/* ── pending friend requests block inside Direct Messages ── */
+.dm__pending {
+  margin: 0 10px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.022);
+  overflow: hidden;
+}
+.dm__pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--line);
+}
+.dm__pending-count {
+  font-size: 9.5px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--line-2);
+  color: var(--text-4);
+}
+.dm__pending-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.dm__pending-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+.dm__pending-item:hover { background: rgba(255, 255, 255, 0.045); }
+.dm__pending-avatar { flex: none; }
+.dm__pending-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.dm__pending-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm__pending-meta {
+  font-size: 10px;
+  color: var(--text-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm__pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.dm__pending-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s, background 0.14s, border-color 0.14s;
+}
+.dm__pending-btn:hover { color: var(--text); background: var(--panel-2); border-color: var(--line-3); }
+.dm__pending-btn.is-accept {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.dm__pending-btn.is-accept:hover { filter: brightness(1.06); background: var(--accent); color: var(--accent-ink); }
+
+/* ── Appearance: 5 preset colours + colour wheel ── */
+.colors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+.color {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 6px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+.color:hover { border-color: var(--line-3); background: rgba(255, 255, 255, 0.04); }
+.color[aria-checked="true"] {
+  border-color: var(--c, var(--accent));
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: 0 0 0 1px var(--c, var(--accent)) inset;
+}
+.color__dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  flex: none;
+}
+.color__label {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.color[aria-checked="true"] .color__label { color: var(--text); }
+
+.color-custom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.02);
+}
+.color-wheel {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex: none;
+  cursor: pointer;
+  background:
+    conic-gradient(#f2b98f, #8fd0a8, #7fb0e8, #c3a3ef, #f2b98f);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.color-wheel input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+.color-custom__hex {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: var(--text-3);
+}
+.color-custom__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.color-custom__title { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.color-custom__note { font-size: 10.5px; color: var(--text-4); }
+
+/* ── profile card: accent ring + tinted wash, text always stays readable ── */
+.profilecard__card.has-accent .profilecard__banner {
+  background:
+    radial-gradient(120% 150% at 10% 0%, var(--pc-accent-soft), transparent 64%),
+    linear-gradient(180deg, var(--panel-2), var(--panel));
+  border-bottom-color: var(--pc-accent-line);
+}
+.profilecard__card.has-accent .profilecard__avatar {
+  box-shadow: 0 0 0 3px var(--pc-accent-line), 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.profilecard__card.has-accent .profilecard__chip {
+  border-color: var(--pc-accent-line);
+  background: var(--pc-accent-soft);
+  color: var(--text);
+}
+.profilecard__card.has-accent .profilecard__handle { color: var(--text-3); }
+.profilecard__card.has-accent .profilecard__close:hover { border-color: var(--pc-accent-line); }
+.profilecard__card.has-accent .profilecard__actions .btn--solid {
+  background: var(--pc-accent, var(--accent));
+  border-color: var(--pc-accent, var(--accent));
+  color: var(--accent-ink);
+}
+
+/* small inline note under the profile actions */
+.profilecard__note {
+  margin: 12px 26px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+@media (max-width: 760px) {
+  .profilecard__note { margin: 10px 18px 0; }
+}
+
+/* ── mini profile: avatar sits further left and reads a touch larger ── */
+.profilecard__top { padding: 20px 26px 0 16px; gap: 16px; }
+.profilecard__avatar { width: 118px; height: 118px; border-radius: 22px; }
+@media (max-width: 760px) {
+  .profilecard__top { padding: 16px 18px 0 10px; gap: 13px; }
+  .profilecard__avatar { width: 86px; height: 86px; border-radius: 17px; }
+}
+
+/* ── reply previews: show the attachment, not just the text ── */
+.composer__reply-thumb {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, 0.3);
+  display: grid;
+  place-items: center;
+}
+.composer__reply-thumb img,
+.composer__reply-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.composer__reply-thumb.is-file {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+  padding: 3px;
+  text-align: center;
+  word-break: break-all;
+  overflow: hidden;
+}
+
+.msg__reply-thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, 0.3);
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+}
+.msg__reply-thumb img,
+.msg__reply-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.msg__reply-thumb.is-file {
+  font-family: var(--mono);
+  font-size: 8px;
+  line-height: 1.15;
+  color: var(--text-4);
+  padding: 3px;
+  text-align: center;
+  word-break: break-all;
+  overflow: hidden;
+}

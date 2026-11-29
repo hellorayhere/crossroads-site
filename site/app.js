@@ -26,6 +26,8 @@
     avatarX: 50,
     avatarY: 50,
     theme: 'ember',
+    accent: '',
+    friends: {},
     background: '',
     bgZoom: 100,
     bgX: 50,
@@ -84,7 +86,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.1.0';
+  const BUILD_VERSION = '7.2.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -396,6 +398,7 @@
         state.dms = Array.isArray(msg.dms) ? msg.dms : [];
         state.blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
         if (msg.dmPrefs) state.dmPrefs = { ...state.dmPrefs, ...msg.dmPrefs };
+        if (msg.friends && typeof msg.friends === 'object') state.friends = msg.friends;
         state.doxes = msg.doxes || [];
         state.online = msg.online || [];
         state.webhooks = Array.isArray(msg.webhooks) ? msg.webhooks : [];
@@ -443,6 +446,14 @@
         break;
       }
 
+      case 'friends': {
+        state.friends = msg.friends && typeof msg.friends === 'object' ? msg.friends : {};
+        pendingFetched.clear();
+        renderDms();
+        if (!$('profileCard').hidden && profileCardUid) refreshProfileCardActions();
+        break;
+      }
+
       case 'dm-prefs': {
         if (msg.prefs) state.dmPrefs = { ...state.dmPrefs, ...msg.prefs };
         syncDmSettings();
@@ -456,14 +467,19 @@
         break;
       }
 
-      case 'msg':
+      case 'msg': {
+        const prev = state.messages[state.messages.length - 1];
         state.messages.push(msg.message);
         if (state.messages.length > 400) state.messages.shift();
-        renderChat({ scroll: true });
+        /* Append-only fast path: if the DOM tail still matches the previous
+           message we can add just the new row instead of rebuilding all 400. */
+        if (!appendChatMessage(msg.message, prev)) renderChat({ scroll: true });
+        else if (nearBottom()) requestAnimationFrame(() => (messagesEl.scrollTop = messagesEl.scrollHeight));
         renderMembers();
         updateCounts();
         if (msg.message.uid !== state.uid) chime();
         break;
+      }
 
       case 'msg-edit': {
         const m = state.messages.find((x) => x.id === msg.id);
@@ -560,7 +576,12 @@
 
       case 'theme-ok':
         applyTheme(msg.theme, false);
+        if (msg.accent !== undefined) {
+          state.accent = msg.accent || '';
+          applyAccent(state.accent);
+        }
         if ($('themeSaved')) $('themeSaved').textContent = 'Saved';
+        syncColorUI();
         break;
 
       case 'appearance-ok':
@@ -623,6 +644,7 @@
     state.avatarX = profile.avatarX == null ? 50 : profile.avatarX;
     state.avatarY = profile.avatarY == null ? 50 : profile.avatarY;
     state.theme = profile.theme || state.theme || 'ember';
+    state.accent = profile.accent || '';
     state.background = profile.background || '';
     state.bgZoom = profile.bgZoom || 100;
     state.bgX = profile.bgX == null ? 50 : profile.bgX;
@@ -634,6 +656,7 @@
     if (profile.createdAt) state.createdAt = profile.createdAt;
 
     applyTheme(state.theme, false);
+    applyAccent(state.accent);
     applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
     syncBackgroundUI();
     paintAvatar($('meAvatar'), state.avatar, state.name, {
@@ -1008,6 +1031,37 @@
     updateCounts();
   }
 
+  /* Append a single new message when the DOM tail already matches the previous
+     message. Returns false when a full re-render is required. */
+  function appendChatMessage(m, prev) {
+    if (messagesEl.querySelector('.messages__empty')) return false;
+    const rows = messagesEl.querySelectorAll('.msg');
+    if (prev) {
+      const tail = rows[rows.length - 1];
+      if (!tail || tail.dataset.id !== prev.id) return false;
+    } else if (rows.length) {
+      return false;
+    }
+    const GAP = 10 * 60 * 1000;
+    if (!prev || m.at - prev.at >= GAP) {
+      messagesEl.appendChild(buildTimeDivider(m.at));
+      messagesEl.appendChild(buildMessage(m, false));
+      return true;
+    }
+    const grouped = m.uid === prev.uid && m.at - prev.at < 5 * 60 * 1000;
+    messagesEl.appendChild(buildMessage(m, grouped));
+    /* keep the DOM bounded the same way state is */
+    while (messagesEl.querySelectorAll('.msg').length > 400) {
+      const first = messagesEl.firstElementChild;
+      if (!first) break;
+      if (first.classList.contains('msg-divider') && first.nextElementSibling) {
+        first.nextElementSibling.remove();
+      }
+      first.remove();
+    }
+    return true;
+  }
+
   function dayLabel(ts) {
     const d = new Date(ts);
     const now = new Date();
@@ -1143,9 +1197,31 @@
       qName.textContent = m.reply.name || 'Unknown';
       const qText = document.createElement('span');
       qText.className = 'msg__reply-text';
-      qText.textContent = m.reply.text || 'Message';
+      qText.textContent = m.reply.text || (m.reply.mediaKind === 'file' ? m.reply.fileName || 'File attachment' : 'Message');
       qBody.append(qLabel, qName, qText);
       quote.append(qAv, qBody);
+      if (m.reply.media) {
+        const thumb = document.createElement('span');
+        thumb.className = 'msg__reply-thumb';
+        if (m.reply.mediaKind === 'file') {
+          thumb.classList.add('is-file');
+          thumb.textContent = (m.reply.fileName || 'File').slice(0, 16);
+        } else if (m.reply.mediaKind === 'video') {
+          const v = document.createElement('video');
+          v.src = m.reply.media;
+          v.muted = true;
+          v.playsInline = true;
+          v.preload = 'metadata';
+          thumb.appendChild(v);
+        } else {
+          const im = document.createElement('img');
+          im.src = m.reply.media;
+          im.alt = '';
+          im.decoding = 'async';
+          thumb.appendChild(im);
+        }
+        quote.appendChild(thumb);
+      }
       quote.addEventListener('click', () => jumpToMessage(m.reply.id));
       body.append(head, quote, text);
     } else {
@@ -1434,13 +1510,60 @@
 
   const replyBar = $('replyBar');
 
+  function replySnippet(m) {
+    if (m.text) return m.text.slice(0, 160);
+    if (m.mediaKind === 'file') return m.fileName ? m.fileName : 'File attachment';
+    if (m.mediaKind === 'video') return 'Video attachment';
+    if (m.media) return 'Image attachment';
+    return '';
+  }
+
+  function paintReplyThumb(el, media, kind, fileName) {
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'composer__reply-thumb';
+    if (!media) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    if (kind === 'file') {
+      el.classList.add('is-file');
+      el.textContent = (fileName || 'File').slice(0, 18);
+      return;
+    }
+    if (kind === 'video') {
+      const v = document.createElement('video');
+      v.src = media;
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = 'metadata';
+      el.appendChild(v);
+      return;
+    }
+    const img = document.createElement('img');
+    img.src = media;
+    img.alt = '';
+    img.decoding = 'async';
+    el.appendChild(img);
+  }
+
   function startReply(m) {
-    const snippet = m.text || (m.media ? (m.mediaKind === 'file' ? 'File attachment' : m.mediaKind === 'video' ? 'Video attachment' : 'Image attachment') : '');
-    replyTarget = { id: m.id, name: m.name, text: snippet.slice(0, 160) };
+    const snippet = replySnippet(m);
+    replyTarget = {
+      id: m.id,
+      name: m.name,
+      text: snippet,
+      media: m.media || '',
+      mediaKind: m.mediaKind || '',
+      fileName: m.fileName || '',
+      fileSize: m.fileSize || 0,
+    };
     $('replyName').textContent = m.name;
     $('replyText').textContent = replyTarget.text || 'Message';
     const av = $('replyAvatar');
     if (av) paintAvatar(av, m.avatar, m.name || '?', { zoom: m.avatarZoom, x: m.avatarX, y: m.avatarY });
+    paintReplyThumb($('replyThumb'), replyTarget.media, replyTarget.mediaKind, replyTarget.fileName);
     replyBar.hidden = false;
     input.focus();
   }
@@ -1450,6 +1573,7 @@
     replyBar.hidden = true;
     $('replyName').textContent = '';
     $('replyText').textContent = '';
+    paintReplyThumb($('replyThumb'), '', '', '');
   }
 
   $('replyClear').addEventListener('click', clearReply);
@@ -1811,7 +1935,99 @@
       list.appendChild(li);
     });
 
+    renderPending();
     updateCounts();
+  }
+
+  const pendingFetched = new Set();
+
+  function pendingFriends() {
+    return Object.entries(state.friends || {})
+      .filter(([, edge]) => edge && (edge.status === 'in' || edge.status === 'out'))
+      .sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  }
+
+  function renderPending() {
+    const wrap = $('dmPending');
+    const list = $('dmPendingList');
+    if (!wrap || !list) return;
+    const items = pendingFriends();
+    list.textContent = '';
+    if (!items.length) {
+      wrap.hidden = true;
+      if ($('dmPendingCount')) $('dmPendingCount').textContent = '0';
+      return;
+    }
+    wrap.hidden = false;
+    if ($('dmPendingCount')) $('dmPendingCount').textContent = String(items.length);
+
+    items.forEach(([uidValue, edge]) => {
+      const peer = dmPeerInfo(uidValue);
+      if (!pendingFetched.has(uidValue) && (!peer.username || peer.username === uidValue.slice(0, 6))) {
+        pendingFetched.add(uidValue);
+        ensurePeer(uidValue);
+      }
+
+      const li = document.createElement('li');
+      li.className = 'dm__pending-item';
+      li.dataset.uid = uidValue;
+
+      const av = document.createElement('span');
+      av.className = 'avatar avatar--xs dm__pending-avatar';
+      paintAvatar(av, peer.avatar, peer.name || peer.username || '?', {
+        zoom: peer.avatarZoom,
+        x: peer.avatarX,
+        y: peer.avatarY,
+      });
+
+      const body = document.createElement('span');
+      body.className = 'dm__pending-body';
+      const name = document.createElement('span');
+      name.className = 'dm__pending-name';
+      name.textContent = peer.name || peer.username || 'Unknown';
+      const meta = document.createElement('span');
+      meta.className = 'dm__pending-meta';
+      meta.textContent = edge.status === 'in' ? 'wants to be friends' : 'request sent';
+      body.append(name, meta);
+
+      const actions = document.createElement('span');
+      actions.className = 'dm__pending-actions';
+
+      if (edge.status === 'in') {
+        const accept = document.createElement('button');
+        accept.type = 'button';
+        accept.className = 'dm__pending-btn is-accept';
+        accept.textContent = 'Accept';
+        accept.addEventListener('click', (event) => {
+          event.stopPropagation();
+          send({ t: 'friend', uid: uidValue, action: 'accept' });
+          toast('You and ' + (peer.name || peer.username) + ' are now friends.');
+        });
+        const decline = document.createElement('button');
+        decline.type = 'button';
+        decline.className = 'dm__pending-btn';
+        decline.textContent = 'Decline';
+        decline.addEventListener('click', (event) => {
+          event.stopPropagation();
+          send({ t: 'friend', uid: uidValue, action: 'decline' });
+        });
+        actions.append(accept, decline);
+      } else {
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'dm__pending-btn';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', (event) => {
+          event.stopPropagation();
+          send({ t: 'friend', uid: uidValue, action: 'remove' });
+        });
+        actions.appendChild(cancel);
+      }
+
+      li.append(av, body, actions);
+      li.addEventListener('click', () => openProfileCard({ uid: uidValue, ...peer }));
+      list.appendChild(li);
+    });
   }
 
   function openDm(uidValue) {
@@ -2239,7 +2455,7 @@
     if (summary) {
       const blocked = Array.isArray(state.blocks) ? state.blocks : [];
       if (!blocked.length) {
-        summary.textContent = 'Nobody is blocked. Right-click a conversation to block someone.';
+        summary.textContent = 'Nobody is blocked. Open a profile or conversation to block someone.';
       } else {
         const names = blocked.map((uidValue) => {
           const peer = dmPeerInfo(uidValue);
@@ -3215,6 +3431,15 @@
   }
 
   let profileCardUid = '';
+  let profileCardPerson = null;
+
+  function friendEdge(uidValue) {
+    return (state.friends && state.friends[uidValue]) || null;
+  }
+
+  function refreshProfileCardActions() {
+    if (profileCardPerson && !$('profileCard').hidden) renderProfileCard(profileCardPerson);
+  }
 
   function findMember(uidValue) {
     return state.online.find((u) => u.uid === uidValue) || null;
@@ -3279,6 +3504,61 @@
 
     $('pcMention').hidden = !username || isSelf;
     $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
+
+    /* the member's own colour, used only for surfaces — never behind text */
+    const card = document.querySelector('.profilecard__card');
+    const accent = hexRgb(merged.accent);
+    if (card) {
+      if (accent) {
+        card.classList.add('has-accent');
+        card.style.setProperty('--pc-accent', rgbToHex(accent.r, accent.g, accent.b));
+        card.style.setProperty('--pc-accent-soft', `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.16)`);
+        card.style.setProperty('--pc-accent-line', `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.42)`);
+      } else {
+        card.classList.remove('has-accent');
+        card.style.removeProperty('--pc-accent');
+        card.style.removeProperty('--pc-accent-soft');
+        card.style.removeProperty('--pc-accent-line');
+      }
+    }
+
+    const friendBtn = $('pcFriend');
+    const blockBtn = $('pcBlock');
+    const note = $('pcNote');
+    if (friendBtn && blockBtn) {
+      const edge = merged.uid ? friendEdge(merged.uid) : null;
+      const blocked = merged.uid ? isBlocked(merged.uid) : false;
+      const hide = isSelf || !merged.uid;
+      friendBtn.hidden = hide;
+      blockBtn.hidden = hide;
+      if (note) note.hidden = hide;
+      if (!hide) {
+        if (edge && edge.status === 'accepted') friendBtn.textContent = 'Unfriend';
+        else if (edge && edge.status === 'out') friendBtn.textContent = 'Cancel request';
+        else if (edge && edge.status === 'in') friendBtn.textContent = 'Accept request';
+        else friendBtn.textContent = 'Add friend';
+        friendBtn.disabled = blocked;
+        friendBtn.classList.toggle('btn--solid', !(edge && edge.status === 'accepted'));
+        friendBtn.classList.toggle('btn--quiet', Boolean(edge && edge.status === 'accepted'));
+        blockBtn.textContent = blocked ? 'Unblock' : 'Block';
+        blockBtn.classList.toggle('is-danger', !blocked);
+        if (note) {
+          if (blocked) {
+            note.hidden = false;
+            note.textContent = 'You blocked this member. Unblock to message or add them again.';
+          } else if (edge && edge.status === 'in') {
+            note.hidden = false;
+            note.textContent = 'This member sent you a friend request.';
+          } else if (edge && edge.status === 'out') {
+            note.hidden = false;
+            note.textContent = 'Friend request pending — waiting for them to accept.';
+          } else {
+            note.hidden = true;
+            note.textContent = '';
+          }
+        }
+      }
+    }
   }
 
   function openProfileCard(person) {
@@ -3288,6 +3568,7 @@
     const isSelf = Boolean(merged.uid) && merged.uid === state.uid;
 
     profileCardUid = merged.uid || '';
+    profileCardPerson = merged;
     if (isSelf) {
       merged.username = state.username || merged.username;
       merged.displayName = state.displayName || merged.displayName;
@@ -3323,6 +3604,7 @@
           combined.banner = state.banner || fresh.banner;
           combined.bio = state.bio || fresh.bio;
         }
+        profileCardPerson = combined;
         renderProfileCard(combined);
       })
       .catch(() => {});
@@ -3365,6 +3647,51 @@
     resizeInput();
     $('composerCount').textContent = `${input.value.length} / 50`;
   });
+
+  /* ── profile card: friends + block ── */
+
+  if ($('pcFriend')) {
+    $('pcFriend').addEventListener('click', () => {
+      const uidValue = profileCardUid;
+      if (!uidValue) return;
+      const edge = friendEdge(uidValue);
+      const handle = ($('pcHandle').textContent || '').replace(/^@/, '');
+      if (edge && edge.status === 'accepted') {
+        send({ t: 'friend', uid: uidValue, action: 'remove' });
+        toast('Removed @' + handle + ' from your friends.');
+      } else if (edge && edge.status === 'out') {
+        send({ t: 'friend', uid: uidValue, action: 'remove' });
+        toast('Friend request cancelled.');
+      } else if (edge && edge.status === 'in') {
+        send({ t: 'friend', uid: uidValue, action: 'accept' });
+        toast('You and @' + handle + ' are now friends.');
+      } else {
+        send({ t: 'friend', uid: uidValue, action: 'request' });
+        toast('Friend request sent to @' + handle + '.');
+      }
+    });
+  }
+
+  if ($('pcBlock')) {
+    $('pcBlock').addEventListener('click', async () => {
+      const uidValue = profileCardUid;
+      if (!uidValue) return;
+      const blocked = isBlocked(uidValue);
+      const handle = ($('pcHandle').textContent || '').replace(/^@/, '');
+      if (!blocked) {
+        const ok = await confirmDialog({
+          title: 'Block @' + handle + '?',
+          text: 'They will not be able to message you or send a friend request. Existing conversations stay on your device but new messages are stopped.',
+          detail: 'You can unblock them from this profile or from Direct message settings.',
+          okLabel: 'Block member',
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      send({ t: 'dm-block', uid: uidValue, blocked: !blocked });
+      toast(blocked ? 'Unblocked @' + handle + '.' : 'Blocked @' + handle + '.');
+    });
+  }
 
   $('lightboxClose').addEventListener('click', closeLightbox);
   $('lightboxIn').addEventListener('click', () => zoomLightbox(1.25));
@@ -3474,6 +3801,70 @@
     return { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
   }
 
+  /* ── profile colour ──
+   * A member picks a colour and it becomes their profile colour. The raw hex
+   * is kept for the profile card (avatar ring, banner wash, chips) while the
+   * UI accent is lifted just enough to stay legible on the dark surface. Text
+   * never sits on the accent itself, so contrast is never compromised. */
+  function hexRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function rgbToHex(r, g, b) {
+    const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    return '#' + [clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function luminance({ r, g, b }) {
+    const f = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+
+  function liftAccent(rgb, target) {
+    let { r, g, b } = rgb;
+    let guard = 0;
+    while (luminance({ r, g, b }) < target && guard < 24) {
+      r += (255 - r) * 0.16;
+      g += (255 - g) * 0.16;
+      b += (255 - b) * 0.16;
+      guard += 1;
+    }
+    return { r, g, b };
+  }
+
+  function applyAccent(hex) {
+    const root = document.documentElement;
+    const rgb = hexRgb(hex);
+    const props = [
+      '--accent', '--accent-dim', '--accent-soft', '--accent-line', '--accent-1',
+      '--accent-2', '--accent-ink', '--glow-1', '--glow-3',
+    ];
+    if (!rgb) {
+      root.removeAttribute('data-accent');
+      props.forEach((p) => root.style.removeProperty(p));
+      return;
+    }
+    const ui = liftAccent(rgb, 0.34);
+    const soft = liftAccent(rgb, 0.5);
+    const dim = liftAccent(rgb, 0.24);
+    root.setAttribute('data-accent', 'custom');
+    root.style.setProperty('--accent', rgbToHex(ui.r, ui.g, ui.b));
+    root.style.setProperty('--accent-dim', rgbToHex(dim.r, dim.g, dim.b));
+    root.style.setProperty('--accent-soft', `rgba(${Math.round(soft.r)}, ${Math.round(soft.g)}, ${Math.round(soft.b)}, 0.14)`);
+    root.style.setProperty('--accent-line', `rgba(${Math.round(soft.r)}, ${Math.round(soft.g)}, ${Math.round(soft.b)}, 0.36)`);
+    root.style.setProperty('--accent-1', rgbToHex(soft.r, soft.g, soft.b));
+    root.style.setProperty('--accent-2', rgbToHex(dim.r, dim.g, dim.b));
+    root.style.setProperty('--accent-ink', luminance(ui) > 0.5 ? '#16110d' : '#f6f2ee');
+    root.style.setProperty('--glow-1', `rgba(${Math.round(soft.r)}, ${Math.round(soft.g)}, ${Math.round(soft.b)}, 0.09)`);
+    root.style.setProperty('--glow-3', `rgba(${Math.round(soft.r)}, ${Math.round(soft.g)}, ${Math.round(soft.b)}, 0.05)`);
+  }
+
   function applyTheme(name, announce) {
     const theme = THEME_NAMES[name] ? name : 'ember';
     state.theme = theme;
@@ -3491,6 +3882,7 @@
     });
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'black' ? '#000000' : '#08090a');
+    applyAccent(state.accent);
     if (announce) {
       if ($('themeSaved')) $('themeSaved').textContent = 'Saving…';
       send({ t: 'theme', theme });
@@ -3537,6 +3929,7 @@
 
   function syncAppearanceUI() {
     applyTheme(state.theme, false);
+    applyAccent(state.accent);
     applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
     syncBackgroundUI();
   }
@@ -3771,6 +4164,41 @@
   document.querySelectorAll('#themeGrid .theme').forEach((btn) => {
     btn.addEventListener('click', () => applyTheme(btn.dataset.theme, true));
   });
+
+  /* ── profile colour ── */
+
+  function syncColorUI() {
+    const value = (state.accent || '').toLowerCase();
+    document.querySelectorAll('#colorGrid .color').forEach((btn) => {
+      const on = (btn.dataset.accent || '').toLowerCase() === value && Boolean(value);
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    if ($('accentHex')) $('accentHex').textContent = value ? value.toUpperCase() : 'Theme default';
+    if ($('colorState')) $('colorState').textContent = value ? 'Custom' : 'Theme default';
+    if ($('accentWheel') && value) $('accentWheel').value = value;
+  }
+
+  function chooseAccent(hex) {
+    state.accent = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex.toLowerCase() : '';
+    applyAccent(state.accent);
+    syncColorUI();
+    if ($('themeSaved')) $('themeSaved').textContent = 'Saving…';
+    send({ t: 'theme', theme: state.theme, accent: state.accent });
+  }
+
+  document.querySelectorAll('#colorGrid .color').forEach((btn) => {
+    btn.addEventListener('click', () => chooseAccent(btn.dataset.accent));
+  });
+
+  if ($('accentWheel')) {
+    $('accentWheel').addEventListener('input', (event) => {
+      state.accent = String(event.target.value || '').toLowerCase();
+      applyAccent(state.accent);
+      syncColorUI();
+    });
+    $('accentWheel').addEventListener('change', (event) => chooseAccent(event.target.value));
+  }
 
   /* ── website background ─────────────────────────────────────────────── */
 
