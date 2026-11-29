@@ -1,0 +1,533 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Crossroads v7.6 — mini profile scale-up, monochrome access terminal,
+   larger chat media.
+
+   This sheet loads last, so everything here is a deliberate override of the
+   earlier layers. Each block is scoped tightly (an id or a single component)
+   so nothing leaks into the rest of the console.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────────────────────
+   1. Mini profile — wider canvas, bigger type, names on one line
+   ─────────────────────────────────────────────────────────────────────────── */
+
+#profileCard .profilecard__card {
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(92vh, 900px);
+  border-radius: 20px;
+  padding: 0 0 26px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#profileCard .profilecard__banner {
+  position: relative;
+  height: 210px;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* The presence chip used to sit in the identity row and steal width from the
+   handle. It now floats in the top-right of the banner, where it never
+   competes with either name. */
+#profileCard .profilecard__status {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  margin: 0;
+  height: 28px;
+  padding: 0 13px;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: #f2f3f4;
+  background: rgba(8, 9, 10, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: blur(10px) saturate(1.1);
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.9);
+}
+
+#profileCard .profilecard__status.is-online {
+  color: #eafff2;
+  border-color: rgba(120, 220, 160, 0.42);
+  background: rgba(10, 26, 18, 0.66);
+}
+
+#profileCard .profilecard__status .dot {
+  width: 6px;
+  height: 6px;
+}
+
+#profileCard .profilecard__top {
+  align-items: flex-end;
+  gap: 20px;
+  padding: 0 30px;
+  margin-top: -38px;
+}
+
+#profileCard .profilecard__avatar {
+  width: 108px;
+  height: 108px;
+  border-radius: 26px;
+  border-width: 4px;
+  font-size: 30px;
+}
+
+/* Handle and display name share one baseline row. `flex-wrap` means a long
+   pair drops the display name to its own line instead of overlapping it. */
+#profileCard .profilecard__ident {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  min-width: 0;
+  padding-bottom: 6px;
+}
+
+#profileCard .profilecard__handle {
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#profileCard .profilecard__handle.is-solo {
+  font-size: 36px;
+}
+
+#profileCard .profilecard__display {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  letter-spacing: 0.005em;
+  color: var(--pc-ink, var(--text-2));
+  background: var(--pc-surface, var(--panel-2));
+  border: 1px solid var(--pc-line, var(--line));
+  overflow-wrap: anywhere;
+}
+
+#profileCard .profilecard__display[hidden] {
+  display: none;
+}
+
+#profileCard .profilecard__bio {
+  margin: 20px 30px 0;
+  padding: 15px 17px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+#profileCard .profilecard__stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 30px 0;
+}
+
+#profileCard .profilecard__stat {
+  gap: 5px;
+  padding: 14px 16px;
+  border-radius: 13px;
+}
+
+#profileCard .profilecard__stat-k {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+#profileCard .profilecard__stat-v {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+#profileCard .profilecard__stat-v--mono {
+  font-size: 12px;
+}
+
+#profileCard .profilecard__actions {
+  gap: 10px;
+  margin: 20px 30px 0;
+}
+
+#profileCard .profilecard__actions .btn {
+  min-height: 42px;
+  font-size: 13px;
+  padding: 0 18px;
+}
+
+#profileCard .profilecard__note {
+  margin: 14px 30px 0;
+  font-size: 12px;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   2. Access terminal — black / grey, no accent fill, no glow
+   ─────────────────────────────────────────────────────────────────────────── */
+
+#screenAuth .auth {
+  max-width: 480px;
+  border-radius: 12px;
+  border: 1px solid #23262a;
+  background: #0b0c0e;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.035) inset,
+    0 40px 90px -50px rgba(0, 0, 0, 1);
+}
+
+#screenAuth .auth__bar {
+  padding: 15px 20px;
+  border-bottom: 1px solid #1b1e21;
+  background: #101215;
+}
+
+#screenAuth .auth__sub {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: #7d8288;
+}
+
+#screenAuth .auth__state {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: #8a9096;
+}
+
+#screenAuth .auth__state .dot {
+  width: 5px;
+  height: 5px;
+  background: #9aa0a6;
+  box-shadow: 0 0 0 3px rgba(154, 160, 166, 0.12);
+}
+
+#screenAuth .auth__body {
+  padding: 30px 26px 30px;
+}
+
+#screenAuth .auth__title {
+  font-size: 21px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  color: #eceeef;
+}
+
+#screenAuth .auth__lede {
+  margin-top: 10px;
+  max-width: 46ch;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #8b9096;
+}
+
+#screenAuth .label-row label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7d8288;
+}
+
+#screenAuth .label-meta {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: #5f646a;
+}
+
+#screenAuth .field {
+  gap: 6px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid #262a2e;
+  background: #0e1013;
+  box-shadow: none;
+  transition: border-color 0.16s ease;
+}
+
+#screenAuth .field:focus-within {
+  border-color: #4a5056;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.045);
+}
+
+#screenAuth .field input {
+  height: 40px;
+  padding: 0 11px;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: #e9ebec;
+}
+
+#screenAuth .field input::placeholder {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  color: #5c6167;
+}
+
+/* A flat light-grey key, not a peach gradient pill. */
+#screenAuth .field .btn--solid {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 6px;
+  background: #dcdfe1;
+  border: 1px solid #dcdfe1;
+  color: #0c0d0e;
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  box-shadow: none;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+#screenAuth .field .btn--solid:hover {
+  background: #eceeef;
+  border-color: #eceeef;
+  color: #0c0d0e;
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
+
+#screenAuth .field .btn--solid:active {
+  background: #c9ccce;
+  border-color: #c9ccce;
+  transform: none;
+}
+
+#screenAuth .field .btn--solid svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.6;
+}
+
+#screenAuth .field.is-error {
+  border-color: #6d4a4a;
+  animation: none;
+}
+
+#screenAuth .field.is-ok {
+  border-color: #46564c;
+}
+
+#screenAuth .auth__msg {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: #8b9096;
+}
+
+#screenAuth .auth__msg.is-error { color: #d99a94; }
+#screenAuth .auth__msg.is-ok { color: #9ec2ab; }
+
+#screenAuth .auth__foot {
+  padding: 13px 20px;
+  border-top: 1px solid #1b1e21;
+  background: #08090a;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #5f646a;
+}
+
+#screenAuth .auth__foot .dot {
+  width: 4px;
+  height: 4px;
+  background: #6b7076;
+  box-shadow: none;
+}
+
+#screenAuth .auth__legal {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.7;
+  letter-spacing: 0.03em;
+  color: #4e5359;
+}
+
+/* The page behind the terminal stays black so the card reads as a panel on a
+   void rather than a floating cartoon. */
+#screenAuth {
+  background:
+    radial-gradient(900px 500px at 50% -10%, rgba(255, 255, 255, 0.035), transparent 70%),
+    #08090a;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   3. Chat media — bigger, wider frame
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.msg__media {
+  width: min(420px, 100%);
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+body.is-compact .msg__media {
+  width: min(320px, 100%);
+  aspect-ratio: 4 / 3;
+}
+
+.msg__video {
+  width: 100%;
+  max-width: 420px;
+  max-height: 320px;
+  border-radius: 12px;
+}
+
+body.is-compact .msg__video {
+  max-width: 320px;
+  max-height: 240px;
+}
+
+/* Reply previews carry the thumbnail too, so keep that frame proportional. */
+.reply__thumb img,
+.msg__reply-thumb img {
+  border-radius: 8px;
+}
+
+@media (max-width: 760px) {
+  .msg__media {
+    width: 100%;
+    max-width: 340px;
+    aspect-ratio: 4 / 3;
+  }
+  body.is-compact .msg__media {
+    width: 100%;
+    max-width: 260px;
+  }
+  .msg__video {
+    max-width: 100%;
+    max-height: 260px;
+  }
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   4. Mobile pass for the enlarged profile
+   ─────────────────────────────────────────────────────────────────────────── */
+
+@media (max-width: 860px) {
+  #profileCard .profilecard__card {
+    width: calc(100vw - 20px);
+    max-height: 92vh;
+  }
+  #profileCard .profilecard__banner { height: 168px; }
+  #profileCard .profilecard__top {
+    gap: 14px;
+    padding: 0 18px;
+    margin-top: -26px;
+  }
+  #profileCard .profilecard__avatar {
+    width: 84px;
+    height: 84px;
+    border-radius: 20px;
+    font-size: 23px;
+  }
+  #profileCard .profilecard__handle { font-size: 26px; }
+  #profileCard .profilecard__handle.is-solo { font-size: 28px; }
+  #profileCard .profilecard__display {
+    font-size: 12px;
+    padding: 3px 10px;
+  }
+  #profileCard .profilecard__bio,
+  #profileCard .profilecard__stats,
+  #profileCard .profilecard__actions,
+  #profileCard .profilecard__note {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+  #profileCard .profilecard__bio { font-size: 13.5px; }
+}
+
+@media (max-width: 560px) {
+  #profileCard .profilecard__banner { height: 142px; }
+  #profileCard .profilecard__status {
+    top: 10px;
+    right: 10px;
+    height: 25px;
+    font-size: 9.5px;
+    padding: 0 10px;
+  }
+  #profileCard .profilecard__top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 0 14px;
+    margin-top: -34px;
+  }
+  #profileCard .profilecard__avatar {
+    width: 70px;
+    height: 70px;
+    border-radius: 17px;
+    font-size: 19px;
+    border-width: 3px;
+  }
+  #profileCard .profilecard__ident {
+    gap: 5px 9px;
+    padding-bottom: 0;
+  }
+  #profileCard .profilecard__handle { font-size: 21px; }
+  #profileCard .profilecard__handle.is-solo { font-size: 23px; }
+  #profileCard .profilecard__display {
+    font-size: 11px;
+    padding: 2px 9px;
+  }
+  #profileCard .profilecard__bio,
+  #profileCard .profilecard__stats,
+  #profileCard .profilecard__actions,
+  #profileCard .profilecard__note {
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+  #profileCard .profilecard__bio {
+    margin-top: 14px;
+    padding: 12px 13px;
+    font-size: 13px;
+  }
+  #profileCard .profilecard__stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #profileCard .profilecard__stat:last-child {
+    grid-column: 1 / -1;
+  }
+  #profileCard .profilecard__stat {
+    padding: 11px 12px;
+  }
+  #profileCard .profilecard__stat-v { font-size: 12.5px; }
+  #profileCard .profilecard__actions {
+    margin-top: 14px;
+    gap: 8px;
+  }
+  #profileCard .profilecard__actions .btn {
+    flex: 1 1 46%;
+    min-height: 38px;
+    font-size: 12px;
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  #profileCard .profilecard__stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  #profileCard .profilecard__stat:last-child {
+    grid-column: 1 / -1;
+  }
+  #profileCard .profilecard__stat-v { font-size: 11.5px; }
+}

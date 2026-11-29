@@ -89,7 +89,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.5.0';
+  const BUILD_VERSION = '7.6.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -361,7 +361,7 @@
         $('bootStatus').textContent = 'Connection lost — retrying…';
       }
       retry += 1;
-      const delay = Math.min(8000, 700 * 2 ** Math.min(retry, 4));
+      const delay = Math.min(6000, 350 * 2 ** Math.min(retry, 4));
       reconnectTimer = setTimeout(connect, delay);
     });
 
@@ -712,7 +712,7 @@
     $('meName').textContent = state.name || state.username;
     paintAvatar($('meAvatar'), state.avatar, state.name || state.username, avatarFrame());
     connect();
-    setTimeout(() => $('messageInput') && $('messageInput').focus(), 320);
+    setTimeout(() => $('messageInput') && $('messageInput').focus(), 120);
   }
 
   /* ────────────────────────────── auth ───────────────────────────────── */
@@ -3950,7 +3950,7 @@
     card.classList.remove('is-open');
     setTimeout(() => {
       if (!card.classList.contains('is-open')) card.hidden = true;
-    }, 180);
+    }, 140);
     profileCardUid = '';
   }
 
@@ -5037,11 +5037,11 @@
           localStorage.removeItem(LS_TOKEN);
           localStorage.removeItem(LS_SESSION);
           showScreen('auth');
-          setTimeout(() => codeInput.focus(), 300);
+          setTimeout(() => codeInput.focus(), 90);
         });
     } else {
       showScreen('auth');
-      setTimeout(() => codeInput.focus(), 400);
+      setTimeout(() => codeInput.focus(), 90);
     }
 
     document.addEventListener('keydown', (event) => {

@@ -13,7 +13,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.5.0';
+const BUILD = '7.6.0';
 
 const LIMITS = {
   username: 15,
@@ -493,7 +493,7 @@ app.get('/healthz', (_req, res) =>
     clients: sockets.size,
     durable: storage.enabled,
     store: storage.enabled ? storage.repo : '',
-    build: '6.4.0',
+    build: BUILD,
   })
 );
 
