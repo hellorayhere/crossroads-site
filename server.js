@@ -2,6 +2,7 @@
 
 const express = require('express');
 const http = require('http');
+const https = require('https');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -13,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.6.0';
+const BUILD = '7.6.1';
 
 const LIMITS = {
   username: 15,
@@ -1478,6 +1479,43 @@ wss.on('connection', (ws) => {
   send(ws, { t: 'ready' });
 });
 
+/* ------------------------------------------------------------ keep-alive -- */
+
+/* Free Render instances sleep after 15 minutes with no inbound traffic, which
+ * turns the next visit into a 30-60s cold start. Pinging our own public
+ * /healthz well inside that window keeps the process warm, so the site never
+ * goes idle in the first place. Set KEEPALIVE=off to disable, or KEEPALIVE_MS
+ * to change the interval (default 10 minutes). */
+const KEEPALIVE_MS = Math.max(60000, Number(process.env.KEEPALIVE_MS) || 10 * 60 * 1000);
+
+function startKeepAlive() {
+  if (String(process.env.KEEPALIVE || '').toLowerCase() === 'off') return;
+  if (!/^https?:\/\//i.test(PUBLIC_URL)) return;
+
+  const target = `${PUBLIC_URL}/healthz`;
+  const lib = target.startsWith('https:') ? https : http;
+  let failures = 0;
+
+  const tick = () => {
+    const req = lib.get(target, { timeout: 20000 }, (res) => {
+      res.resume();
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        failures = 0;
+      } else if (++failures === 3) {
+        console.warn(`keep-alive: ${target} answered ${res.statusCode}`);
+      }
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', (err) => {
+      if (++failures === 3) console.warn(`keep-alive: ${err.message}`);
+    });
+  };
+
+  const timer = setInterval(tick, KEEPALIVE_MS);
+  timer.unref();
+  console.log(`keep-alive: pinging ${target} every ${Math.round(KEEPALIVE_MS / 60000)} min`);
+}
+
 /* ------------------------------------------------------- tombstone sweep -- */
 
 setInterval(() => {
@@ -1556,6 +1594,7 @@ async function boot() {
   server.listen(PORT, () => {
     console.log(`crossroads listening on ${PORT}`);
     console.log(`durable storage: ${storage.enabled ? storage.repo : 'local disk only'}`);
+    startKeepAlive();
   });
   migrateInlineImages().catch((err) => console.error('migration failed:', err.message));
 }

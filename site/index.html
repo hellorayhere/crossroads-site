@@ -9,15 +9,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.6.0" />
-<link rel="stylesheet" href="v6.css?v=7.6.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.6.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.6.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.6.0" />
-<link rel="stylesheet" href="v7.css?v=7.6.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.6.0" />
-<link rel="stylesheet" href="v7.5.css?v=7.6.0" />
-<link rel="stylesheet" href="v7.6.css?v=7.6.0" />
+<link rel="stylesheet" href="styles.css?v=7.6.1" />
+<link rel="stylesheet" href="v6.css?v=7.6.1" />
+<link rel="stylesheet" href="v6.2.css?v=7.6.1" />
+<link rel="stylesheet" href="v6.3.css?v=7.6.1" />
+<link rel="stylesheet" href="v6.4.css?v=7.6.1" />
+<link rel="stylesheet" href="v7.css?v=7.6.1" />
+<link rel="stylesheet" href="v7.4.css?v=7.6.1" />
+<link rel="stylesheet" href="v7.5.css?v=7.6.1" />
+<link rel="stylesheet" href="v7.6.css?v=7.6.1" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -54,7 +54,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.6.0</span>
+      <span>Build 7.6.1</span>
     </div>
   </div>
 </div>
@@ -104,7 +104,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.6.0</span>
+      <span class="auth__foot-item">Build 7.6.1</span>
     </div>
   </div>
 
@@ -844,6 +844,13 @@
                 <span class="switch__thumb"></span>
               </button>
             </div>
+            <div class="pref-row pref-row--reset">
+              <div class="pref-row__text">
+                <span class="pref-row__label" id="prefResetLabel">Reset all settings</span>
+                <span class="pref-row__hint">Puts every preference back to its default. Your profile and banner picture stay exactly as they are.</span>
+              </div>
+              <button type="button" class="btn btn--quiet btn--danger btn--sm" id="prefReset" aria-labelledby="prefResetLabel">Reset</button>
+            </div>
           </div>
         </div>
 
@@ -933,7 +940,6 @@
     </button>
     <div class="profilecard__banner" id="pcBanner" aria-hidden="true">
       <img class="profilecard__bannerimg" id="pcBannerImg" alt="" decoding="async" draggable="false" />
-      <span class="profilecard__status" id="pcStatus"><span class="dot"></span>Offline</span>
     </div>
     <div class="profilecard__top">
       <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
@@ -951,10 +957,6 @@
       <div class="profilecard__stat">
         <span class="profilecard__stat-k">Member ID</span>
         <span class="profilecard__stat-v profilecard__stat-v--mono" id="pcUid">&mdash;</span>
-      </div>
-      <div class="profilecard__stat">
-        <span class="profilecard__stat-k">Presence</span>
-        <span class="profilecard__stat-v" id="pcPresence">Offline</span>
       </div>
     </div>
     <div class="profilecard__actions">
@@ -1143,6 +1145,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.6.0"></script>
+<script src="app.js?v=7.6.1"></script>
 </body>
 </html>

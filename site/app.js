@@ -89,7 +89,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.6.0';
+  const BUILD_VERSION = '7.6.1';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -357,10 +357,15 @@
     });
 
     ws.addEventListener('close', () => {
-      if (!state.ready && $('boot') && !$('boot').hidden) {
-        $('bootStatus').textContent = 'Connection lost — retrying…';
-      }
       retry += 1;
+      if (!state.ready && $('boot') && !$('boot').hidden) {
+        /* A free-tier host sleeps when idle, so the first connection after a
+           quiet spell can take a while. Say so instead of looking broken. */
+        $('bootStatus').textContent =
+          retry >= 2
+            ? 'Waking the server — this can take up to a minute…'
+            : 'Connection lost — retrying…';
+      }
       const delay = Math.min(6000, 350 * 2 ** Math.min(retry, 4));
       reconnectTimer = setTimeout(connect, delay);
     });
@@ -3463,6 +3468,42 @@
     });
   }
 
+  /* Reset every preference to its factory value. Profile, avatar, banner and
+     background are account data, not preferences, so they are untouched. */
+  const prefResetBtn = $('prefReset');
+  if (prefResetBtn) {
+    prefResetBtn.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Reset all settings?',
+        text: 'Every preference goes back to its default: notification sound off, Enter sends, compact messages off, reduce motion off, online status visible.',
+        detail: 'Your profile and banner picture will not be changed.',
+        okLabel: 'Reset settings',
+      });
+      if (!ok) return;
+
+      prefs.sound = false;
+      prefs.enter = true;
+      prefs.compact = false;
+      prefs.motion = false;
+      const wasHidden = prefs.hidden;
+      prefs.hidden = false;
+      savePrefs();
+
+      if (wasHidden) send({ t: 'presence-pref', hidden: false });
+
+      /* DM preferences live on the account, so reset those too. */
+      const dmDefaults = { requests: true, receipts: true, sounds: true, embeds: true, media: true };
+      Object.keys(dmDefaults).forEach((key) => {
+        if (state.dmPrefs && state.dmPrefs[key] === dmDefaults[key]) return;
+        send({ t: 'dm-prefs', [key]: dmDefaults[key] });
+      });
+      state.dmPrefs = { ...dmDefaults };
+      if (typeof syncDmSettings === 'function') syncDmSettings();
+
+      toast('All settings reset to defaults.');
+    });
+  }
+
   let audioCtx = null;
   function chime(force) {
     if (!prefs.sound && !force) return;
@@ -3808,18 +3849,8 @@
     if (bio) linkifyInto($('pcBio'), bio);
     else $('pcBio').textContent = isSelf ? 'No bio yet \u2014 add one in Settings.' : 'No bio set.';
 
-    const online = Boolean(merged.uid && findMember(merged.uid));
-    const status = $('pcStatus');
-    status.textContent = '';
-    const dot = document.createElement('span');
-    dot.className = 'dot' + (online ? '' : ' dot--soft');
-    status.appendChild(dot);
-    status.appendChild(document.createTextNode(online ? 'Online now' : 'Offline'));
-    status.classList.toggle('is-online', online);
-
     const joined = merged.createdAt || (isSelf ? state.createdAt : 0);
     $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
-    if ($('pcPresence')) $('pcPresence').textContent = online ? 'Online now' : 'Offline';
     $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
 
     $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
