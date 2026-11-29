@@ -13,8 +13,8 @@
 <link rel="stylesheet" href="v6.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.2.css?v=6.4.0" />
 <link rel="stylesheet" href="v6.3.css?v=6.4.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.2.0" />
-<link rel="stylesheet" href="v7.css?v=7.2.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.3.0" />
+<link rel="stylesheet" href="v7.css?v=7.3.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -52,7 +52,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.2.0</span>
+      <span>Build 7.3.0</span>
     </div>
   </div>
 </div>
@@ -103,7 +103,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.2.0</span>
+      <span class="auth__foot-item">Build 7.3.0</span>
     </div>
   </div>
 
@@ -296,14 +296,16 @@
 
           <div class="composer" id="composer">
             <div class="composer__reply" id="replyBar" hidden>
+              <span class="composer__reply-rail" aria-hidden="true"></span>
               <span class="avatar avatar--xs composer__reply-avatar" id="replyAvatar" data-initials="?"></span>
               <span class="composer__reply-body">
-                <span class="composer__reply-label">Replying to</span>
-                <span class="composer__reply-name" id="replyName"></span>
+                <span class="composer__reply-label">Replying to <b id="replyName"></b></span>
                 <span class="composer__reply-text" id="replyText"></span>
               </span>
               <span class="composer__reply-thumb" id="replyThumb" hidden></span>
-              <button type="button" class="composer__preview-x" id="replyClear" aria-label="Cancel reply">Cancel</button>
+              <button type="button" class="composer__reply-x" id="replyClear" aria-label="Cancel reply">
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+              </button>
             </div>
             <div class="composer__preview" id="mediaPreview" hidden>
               <img id="mediaPreviewImg" alt="Attachment preview" />
@@ -735,12 +737,26 @@
                 <span class="color__dot" style="--c: #c3a3ef"></span><span class="color__label">Violet</span>
               </button>
             </div>
-            <div class="color-custom">
-              <label class="color-wheel">
-                <input type="color" id="accentWheel" value="#f2b98f" aria-label="Custom profile colour" />
-                <span>Custom colour</span>
-              </label>
-              <span class="color-custom__hex" id="accentHex">Theme default</span>
+            <div class="wheelbox">
+              <div class="wheel" id="accentWheel" role="slider" tabindex="0"
+                   aria-label="Custom profile colour" aria-valuetext="Theme default">
+                <span class="wheel__thumb" id="wheelThumb"></span>
+              </div>
+              <div class="wheelbox__side">
+                <div class="wheelbox__head">
+                  <span class="wheelbox__preview" id="wheelPreview"></span>
+                  <span class="color-custom__hex" id="accentHex">Theme default</span>
+                </div>
+                <label class="wheelbox__slider">
+                  <span>Lightness</span>
+                  <input type="range" id="wheelLight" min="14" max="88" value="58" />
+                </label>
+                <label class="wheelbox__slider">
+                  <span>Saturation</span>
+                  <input type="range" id="wheelSat" min="0" max="100" value="72" />
+                </label>
+                <p class="wheelbox__note">Drag the wheel to pick a hue. Your colour tints your profile card without ever sitting behind text.</p>
+              </div>
             </div>
 
             <div class="divider"></div>
@@ -1043,6 +1059,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.2.0"></script>
+<script src="app.js?v=7.3.0"></script>
 </body>
 </html>

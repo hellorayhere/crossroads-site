@@ -2045,3 +2045,435 @@ body.is-calm .boot__panel { animation: bootRise 0.5s cubic-bezier(0.22, 0.61, 0.
   word-break: break-all;
   overflow: hidden;
 }
+
+/* ==========================================================================
+   v7.3.0 — Phase C
+   1. Plain black boot screen (animations kept)
+   2. Whole-interior profile colour tint (banner + text untouched)
+   3. Custom hue/saturation colour wheel
+   4. Revamped reply system
+   ========================================================================== */
+
+/* ---------- 1. Boot screen: flat black, zero effects ---------- */
+.boot,
+html.is-restoring .boot {
+  background: #000;
+  background-image: none;
+}
+.boot::before,
+.boot::after { display: none !important; content: none !important; }
+/* animations stay exactly as they were */
+.boot__panel { animation: bootRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.boot__ring { animation: bootSpin 1.15s linear infinite; }
+.boot__ring::after { animation: bootSpin 1.8s linear infinite reverse; }
+.boot__fill { animation: bootSlide 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+body.is-calm .boot__panel { animation: bootRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both !important; }
+body.is-calm .boot__ring { animation: bootSpin 1.15s linear infinite !important; }
+body.is-calm .boot__ring::after { animation: bootSpin 1.8s linear infinite reverse !important; }
+body.is-calm .boot__fill { animation: bootSlide 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite !important; }
+
+/* ---------- 2. Profile colour: whole interior ---------- */
+/* The banner paints its own opaque gradient on top, so this wash only ever
+   shows on the card body below it — the banner is never overlaid, and text
+   always sits on the dark panel, never on the accent itself. */
+.profilecard__card.has-accent {
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(140% 90% at 0% 0%, var(--pc-wash-1, transparent), transparent 62%),
+    radial-gradient(120% 80% at 100% 0%, var(--pc-wash-2, transparent), transparent 66%),
+    linear-gradient(180deg, var(--pc-wash-3, transparent), transparent 42%);
+  background-repeat: no-repeat;
+  box-shadow:
+    0 0 0 1px var(--pc-accent-line, var(--line-2)),
+    0 30px 80px -30px var(--pc-glow, transparent),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.profilecard__card.has-accent .profilecard__bio {
+  background: var(--pc-wash-3, rgba(255, 255, 255, 0.02));
+  border-color: var(--pc-accent-line, var(--line-2));
+  color: var(--text);
+}
+.profilecard__card.has-accent .profilecard__meta,
+.profilecard__card.has-accent .profilecard__meta-row {
+  color: var(--text-2);
+}
+.profilecard__card.has-accent .profilecard__note {
+  border-color: var(--pc-accent-line, var(--line-2));
+  background: var(--pc-wash-3, rgba(255, 255, 255, 0.025));
+  color: var(--text-2);
+}
+.profilecard__card.has-accent .profilecard__actions .btn:not(.btn--solid) {
+  border-color: var(--pc-accent-line, var(--line-2));
+  background: var(--pc-wash-3, rgba(255, 255, 255, 0.03));
+  color: var(--text);
+}
+.profilecard__card.has-accent .profilecard__actions .btn:not(.btn--solid):hover {
+  background: var(--pc-accent-soft, rgba(255, 255, 255, 0.06));
+}
+.profilecard__card.has-accent .profilecard__display { color: var(--text); }
+/* banner keeps its own look — explicitly no accent wash on top of it */
+.profilecard__card.has-accent .profilecard__banner {
+  background:
+    radial-gradient(120% 150% at 10% 0%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 64%),
+    linear-gradient(180deg, var(--panel-2), var(--panel));
+  border-bottom-color: var(--pc-accent-line, var(--line-2));
+}
+
+/* ---------- 3. Custom colour wheel ---------- */
+.wheelbox {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.022);
+}
+.wheel {
+  position: relative;
+  flex: 0 0 auto;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  cursor: crosshair;
+  touch-action: none;
+  background:
+    radial-gradient(circle at 50% 50%, #ffffff 0%, rgba(255, 255, 255, 0) 62%),
+    conic-gradient(from 0deg,
+      #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 12px 30px rgba(0, 0, 0, 0.45);
+  outline: none;
+}
+.wheel:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.wheel__thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transition: left 0.06s linear, top 0.06s linear;
+}
+.wheelbox__side {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wheelbox__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wheelbox__preview {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+.wheelbox .color-custom__hex {
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.wheelbox__slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.wheelbox__slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.10), var(--accent-line));
+  outline: none;
+  cursor: pointer;
+}
+.wheelbox__slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+.wheelbox__slider input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+.wheelbox__note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+@media (max-width: 620px) {
+  .wheelbox { flex-direction: column; align-items: stretch; gap: 14px; }
+  .wheel { width: 148px; height: 148px; margin: 0 auto; }
+}
+
+/* ---------- 4. Revamped reply system ---------- */
+/* composer reply bar */
+.composer__reply {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  margin: 0 0 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+.composer__reply-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 3px 0 0 3px;
+}
+.composer__reply-avatar { flex: 0 0 auto; }
+.composer__reply-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.composer__reply-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer__reply-label b {
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.composer__reply-text {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer__reply-thumb {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  display: grid;
+  place-items: center;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  text-align: center;
+  padding: 3px;
+  word-break: break-all;
+}
+.composer__reply-thumb[hidden] { display: none; }
+.composer__reply-thumb img,
+.composer__reply-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.composer__reply-thumb.is-file { background: rgba(255, 255, 255, 0.05); }
+.composer__reply-x {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.composer__reply-x svg {
+  width: 10px;
+  height: 10px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  fill: none;
+}
+.composer__reply-x:hover {
+  color: var(--text);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+/* quoted reply inside a message */
+.msg__reply {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 0 6px;
+  padding: 7px 9px 7px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.028);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.msg__reply:hover {
+  border-color: var(--accent-line);
+  background: rgba(255, 255, 255, 0.05);
+}
+.msg__reply-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
+}
+.msg__reply-avatar { flex: 0 0 auto; }
+.msg__reply-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.msg__reply-label {
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msg__reply-name {
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.msg__reply-text {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msg__reply-thumb {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  text-align: center;
+  padding: 3px;
+  word-break: break-all;
+}
+.msg__reply-thumb img,
+.msg__reply-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.msg__reply-thumb.is-file { background: rgba(255, 255, 255, 0.05); }
+.msg__reply-thumb.is-video::after { content: ""; }
+.msg__reply-jump {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.msg__reply-jump svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.msg__reply:hover .msg__reply-jump {
+  opacity: 1;
+  transform: translateX(1px);
+}
+/* own messages: keep the quote readable on the accent bubble */
+.msg--me .msg__reply {
+  background: rgba(0, 0, 0, 0.18);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+.msg--me .msg__reply-label { color: rgba(255, 255, 255, 0.66); }
+.msg--me .msg__reply-name { color: #fff; }
+.msg--me .msg__reply-text { color: rgba(255, 255, 255, 0.82); }
+.msg--me .msg__reply-rail { background: rgba(255, 255, 255, 0.6); }
+.msg--me .msg__reply-jump { color: rgba(255, 255, 255, 0.7); }
+
+@media (max-width: 620px) {
+  .msg__reply { max-width: 100%; }
+  .msg__reply-thumb { width: 34px; height: 34px; }
+  .composer__reply-thumb { width: 36px; height: 36px; }
+}

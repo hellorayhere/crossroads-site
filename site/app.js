@@ -86,7 +86,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.2.0';
+  const BUILD_VERSION = '7.3.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -657,6 +657,7 @@
 
     applyTheme(state.theme, false);
     applyAccent(state.accent);
+    syncColorUI();
     applyBackground(state.background, { zoom: state.bgZoom, x: state.bgX, y: state.bgY });
     syncBackgroundUI();
     paintAvatar($('meAvatar'), state.avatar, state.name, {
@@ -1184,29 +1185,44 @@
       const quote = document.createElement('button');
       quote.type = 'button';
       quote.className = 'msg__reply';
+      quote.title = 'Jump to the original message';
+
+      const rail = document.createElement('span');
+      rail.className = 'msg__reply-rail';
+      rail.setAttribute('aria-hidden', 'true');
+
       const qAv = document.createElement('span');
       qAv.className = 'avatar avatar--xs msg__reply-avatar';
-      paintAvatar(qAv, m.reply.avatar, m.reply.name || '?', {});
+      paintAvatar(qAv, m.reply.avatar, m.reply.name || '?', {
+        zoom: m.reply.avatarZoom,
+        x: m.reply.avatarX,
+        y: m.reply.avatarY,
+      });
+
       const qBody = document.createElement('span');
       qBody.className = 'msg__reply-body';
       const qLabel = document.createElement('span');
       qLabel.className = 'msg__reply-label';
-      qLabel.textContent = 'Replying to';
-      const qName = document.createElement('span');
+      qLabel.textContent = 'Replying to ';
+      const qName = document.createElement('b');
       qName.className = 'msg__reply-name';
       qName.textContent = m.reply.name || 'Unknown';
+      qLabel.appendChild(qName);
       const qText = document.createElement('span');
       qText.className = 'msg__reply-text';
       qText.textContent = m.reply.text || (m.reply.mediaKind === 'file' ? m.reply.fileName || 'File attachment' : 'Message');
-      qBody.append(qLabel, qName, qText);
-      quote.append(qAv, qBody);
+      qBody.append(qLabel, qText);
+
+      quote.append(rail, qAv, qBody);
+
       if (m.reply.media) {
         const thumb = document.createElement('span');
         thumb.className = 'msg__reply-thumb';
         if (m.reply.mediaKind === 'file') {
           thumb.classList.add('is-file');
-          thumb.textContent = (m.reply.fileName || 'File').slice(0, 16);
+          thumb.textContent = (m.reply.fileName || 'File').slice(0, 18);
         } else if (m.reply.mediaKind === 'video') {
+          thumb.classList.add('is-video');
           const v = document.createElement('video');
           v.src = m.reply.media;
           v.muted = true;
@@ -1222,6 +1238,13 @@
         }
         quote.appendChild(thumb);
       }
+
+      const jump = document.createElement('span');
+      jump.className = 'msg__reply-jump';
+      jump.setAttribute('aria-hidden', 'true');
+      jump.innerHTML = '<svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg>';
+      quote.appendChild(jump);
+
       quote.addEventListener('click', () => jumpToMessage(m.reply.id));
       body.append(head, quote, text);
     } else {
@@ -3505,20 +3528,27 @@
     $('pcMention').hidden = !username || isSelf;
     $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
 
-    /* the member's own colour, used only for surfaces — never behind text */
+    /* the member's own colour, used only for surfaces — never behind text.
+       The whole card interior is tinted by layering low-alpha accent washes
+       over the dark panel, so text always keeps full contrast. */
     const card = document.querySelector('.profilecard__card');
     const accent = hexRgb(merged.accent);
     if (card) {
       if (accent) {
+        const { r, g, b } = accent;
         card.classList.add('has-accent');
-        card.style.setProperty('--pc-accent', rgbToHex(accent.r, accent.g, accent.b));
-        card.style.setProperty('--pc-accent-soft', `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.16)`);
-        card.style.setProperty('--pc-accent-line', `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.42)`);
+        card.style.setProperty('--pc-accent', rgbToHex(r, g, b));
+        card.style.setProperty('--pc-accent-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
+        card.style.setProperty('--pc-accent-line', `rgba(${r}, ${g}, ${b}, 0.42)`);
+        card.style.setProperty('--pc-wash-1', `rgba(${r}, ${g}, ${b}, 0.13)`);
+        card.style.setProperty('--pc-wash-2', `rgba(${r}, ${g}, ${b}, 0.055)`);
+        card.style.setProperty('--pc-wash-3', `rgba(${r}, ${g}, ${b}, 0.022)`);
+        card.style.setProperty('--pc-glow', `rgba(${r}, ${g}, ${b}, 0.18)`);
       } else {
         card.classList.remove('has-accent');
-        card.style.removeProperty('--pc-accent');
-        card.style.removeProperty('--pc-accent-soft');
-        card.style.removeProperty('--pc-accent-line');
+        ['--pc-accent', '--pc-accent-soft', '--pc-accent-line',
+         '--pc-wash-1', '--pc-wash-2', '--pc-wash-3', '--pc-glow']
+          .forEach((p) => card.style.removeProperty(p));
       }
     }
 
@@ -4167,6 +4197,88 @@
 
   /* ── profile colour ── */
 
+  function hexToHsl(hex) {
+    const rgb = hexRgb(hex);
+    if (!rgb) return null;
+    const r = rgb.r / 255, g = rgb.g / 255, b = rgb.b / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+  }
+
+  function hslToHex(h, s, l) {
+    const hh = ((h % 360) + 360) % 360 / 360;
+    const ss = Math.max(0, Math.min(100, s)) / 100;
+    const ll = Math.max(0, Math.min(100, l)) / 100;
+    const hue2rgb = (p, q, t) => {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    let r, g, b;
+    if (ss === 0) {
+      r = g = b = ll;
+    } else {
+      const q = ll < 0.5 ? ll * (1 + ss) : ll + ss - ll * ss;
+      const p = 2 * ll - q;
+      r = hue2rgb(p, q, hh + 1 / 3);
+      g = hue2rgb(p, q, hh);
+      b = hue2rgb(p, q, hh - 1 / 3);
+    }
+    return rgbToHex(r * 255, g * 255, b * 255);
+  }
+
+  const wheelState = { h: 24, s: 72, l: 58 };
+
+  function paintWheel() {
+    const thumb = $('wheelThumb');
+    const wheel = $('accentWheel');
+    if (!thumb || !wheel) return;
+    const radius = wheelState.s / 100 * 50;
+    const rad = (wheelState.h - 90) * (Math.PI / 180);
+    const cx = 50 + Math.cos(rad) * radius;
+    const cy = 50 + Math.sin(rad) * radius;
+    thumb.style.left = cx + '%';
+    thumb.style.top = cy + '%';
+    thumb.style.background = hslToHex(wheelState.h, wheelState.s, wheelState.l);
+    if ($('wheelPreview')) $('wheelPreview').style.background = hslToHex(wheelState.h, wheelState.s, wheelState.l);
+    if ($('wheelLight')) $('wheelLight').value = String(wheelState.l);
+    if ($('wheelSat')) $('wheelSat').value = String(wheelState.s);
+    wheel.setAttribute('aria-valuetext', hslToHex(wheelState.h, wheelState.s, wheelState.l).toUpperCase());
+  }
+
+  function wheelHex() {
+    return hslToHex(wheelState.h, wheelState.s, wheelState.l);
+  }
+
+  function pickFromWheelEvent(event) {
+    const wheel = $('accentWheel');
+    if (!wheel) return;
+    const rect = wheel.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = event.clientX - cx;
+    const dy = event.clientY - cy;
+    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), rect.width / 2);
+    let angle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+    if (angle < 0) angle += 360;
+    wheelState.h = Math.round(angle);
+    wheelState.s = Math.round((dist / (rect.width / 2)) * 100);
+    paintWheel();
+  }
+
   function syncColorUI() {
     const value = (state.accent || '').toLowerCase();
     document.querySelectorAll('#colorGrid .color').forEach((btn) => {
@@ -4176,7 +4288,15 @@
     });
     if ($('accentHex')) $('accentHex').textContent = value ? value.toUpperCase() : 'Theme default';
     if ($('colorState')) $('colorState').textContent = value ? 'Custom' : 'Theme default';
-    if ($('accentWheel') && value) $('accentWheel').value = value;
+    if (value) {
+      const hsl = hexToHsl(value);
+      if (hsl) {
+        wheelState.h = hsl.h;
+        wheelState.s = hsl.s;
+        wheelState.l = hsl.l;
+      }
+    }
+    paintWheel();
   }
 
   function chooseAccent(hex) {
@@ -4191,14 +4311,70 @@
     btn.addEventListener('click', () => chooseAccent(btn.dataset.accent));
   });
 
-  if ($('accentWheel')) {
-    $('accentWheel').addEventListener('input', (event) => {
-      state.accent = String(event.target.value || '').toLowerCase();
+  (function wireWheel() {
+    const wheel = $('accentWheel');
+    if (!wheel) return;
+    let dragging = false;
+
+    wheel.addEventListener('pointerdown', (event) => {
+      dragging = true;
+      wheel.setPointerCapture(event.pointerId);
+      pickFromWheelEvent(event);
+      state.accent = wheelHex();
       applyAccent(state.accent);
-      syncColorUI();
+      if ($('accentHex')) $('accentHex').textContent = state.accent.toUpperCase();
     });
-    $('accentWheel').addEventListener('change', (event) => chooseAccent(event.target.value));
-  }
+
+    wheel.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      pickFromWheelEvent(event);
+      state.accent = wheelHex();
+      applyAccent(state.accent);
+      if ($('accentHex')) $('accentHex').textContent = state.accent.toUpperCase();
+    });
+
+    const end = (event) => {
+      if (!dragging) return;
+      dragging = false;
+      try { wheel.releasePointerCapture(event.pointerId); } catch (_) {}
+      chooseAccent(wheelHex());
+    };
+    wheel.addEventListener('pointerup', end);
+    wheel.addEventListener('pointercancel', end);
+
+    wheel.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 15 : 4;
+      if (event.key === 'ArrowLeft') wheelState.h -= step;
+      else if (event.key === 'ArrowRight') wheelState.h += step;
+      else if (event.key === 'ArrowUp') wheelState.s = Math.min(100, wheelState.s + step);
+      else if (event.key === 'ArrowDown') wheelState.s = Math.max(0, wheelState.s - step);
+      else return;
+      event.preventDefault();
+      paintWheel();
+      chooseAccent(wheelHex());
+    });
+
+    if ($('wheelLight')) {
+      $('wheelLight').addEventListener('input', (event) => {
+        wheelState.l = Number(event.target.value) || 0;
+        paintWheel();
+        state.accent = wheelHex();
+        applyAccent(state.accent);
+        if ($('accentHex')) $('accentHex').textContent = state.accent.toUpperCase();
+      });
+      $('wheelLight').addEventListener('change', () => chooseAccent(wheelHex()));
+    }
+    if ($('wheelSat')) {
+      $('wheelSat').addEventListener('input', (event) => {
+        wheelState.s = Number(event.target.value) || 0;
+        paintWheel();
+        state.accent = wheelHex();
+        applyAccent(state.accent);
+        if ($('accentHex')) $('accentHex').textContent = state.accent.toUpperCase();
+      });
+      $('wheelSat').addEventListener('change', () => chooseAccent(wheelHex()));
+    }
+  })();
 
   /* ── website background ─────────────────────────────────────────────── */
 
