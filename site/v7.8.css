@@ -1,0 +1,568 @@
+/* ============================================================================
+   Crossroads v7.8
+   1. Personal background carried onto the Direct message surfaces
+   2. Badge mark: icon/image only, name revealed on hover
+   3. Wider, rebuilt admin console
+   ========================================================================== */
+
+/* ───────────────────────── 1. Background everywhere ───────────────────────── */
+
+/* The custom website background used to stop at the chat shell: the DM
+   settings, Friends and New message screens painted an opaque sheet over it.
+   They now sit on the same picture with their own readability scrim. */
+
+body.has-site-bg .dm-page {
+  background: transparent;
+}
+
+body.has-site-bg .dm-page__scrim {
+  background-color: #08090a;
+  background-image: var(--site-bg-image, none);
+  background-position: var(--site-bg-pos, 50% 50%);
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+body.has-site-bg .dm-page__scrim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1200px 620px at 50% -10%, rgba(0, 0, 0, 0.28), transparent 68%),
+    linear-gradient(180deg, rgba(6, 7, 8, 0.66), rgba(6, 7, 8, 0.82));
+  backdrop-filter: blur(2px) saturate(0.94);
+}
+
+body.has-site-bg .dm-page__sheet {
+  background: transparent;
+}
+
+/* Keep the header and footer readable while the picture shows through the
+   middle of the page. */
+body.has-site-bg .dm-page__head {
+  background: rgba(9, 10, 11, 0.72);
+  backdrop-filter: blur(20px) saturate(1.1);
+}
+
+body.has-site-bg .dm-page__foot {
+  background: rgba(9, 10, 11, 0.62);
+  backdrop-filter: blur(16px);
+}
+
+/* Cards stay opaque so every label keeps its contrast over a busy photo. */
+body.has-site-bg .dm-stat,
+body.has-site-bg .friends__item,
+body.has-site-bg .dmpicker__item,
+body.has-site-bg .dm-pref,
+body.has-site-bg .dm-page__sheet .card {
+  background-color: #101214;
+  backdrop-filter: none;
+}
+
+body.has-site-bg .dm-page__search input {
+  background-color: rgba(12, 13, 15, 0.9);
+}
+
+body.has-site-bg .friends__empty,
+body.has-site-bg .dmpicker__empty {
+  background: rgba(10, 11, 13, 0.55);
+  border-radius: 14px;
+  padding: 22px 18px;
+}
+
+/* ───────────────────────── 2. Badge mark + hover name ─────────────────────── */
+
+.badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.015)),
+    color-mix(in srgb, var(--accent) 16%, #0d0f11);
+  color: var(--text);
+  font-family: var(--mono);
+  vertical-align: middle;
+  flex: none;
+  overflow: visible;
+  cursor: default;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.badge:hover,
+.badge:focus-visible {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  outline: none;
+}
+
+.badge__img {
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  object-fit: cover;
+  display: block;
+}
+
+.badge__icon {
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  display: block;
+}
+
+.badge__icon--empty {
+  color: var(--text-4);
+}
+
+/* The name only appears on hover / keyboard focus. */
+.badge__tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translate(-50%, 5px);
+  opacity: 0;
+  pointer-events: none;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #15181b;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.14s ease, transform 0.16s ease;
+  z-index: 60;
+}
+
+.badge__tip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  margin-top: -3px;
+  transform: rotate(45deg);
+  background: #15181b;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.badge:hover .badge__tip,
+.badge:focus-visible .badge__tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Placement: a small mark directly under the @handle. */
+.msg .badge {
+  margin-top: 5px;
+  margin-left: 0;
+}
+
+.profilecard__badge .badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.profilecard__badge .badge .badge__icon {
+  font-size: 13px;
+}
+
+.badge--preview {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.badge--preview .badge__icon {
+  font-size: 16px;
+}
+
+.badge--preview[data-empty='true'] {
+  border-style: dashed;
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* ───────────────────────── 3. Admin console, wider ────────────────────────── */
+
+.admin__sheet {
+  width: min(1280px, 97vw);
+  height: min(92vh, 900px);
+  border-radius: 20px;
+  border-color: rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(900px 380px at 12% -8%, rgba(255, 255, 255, 0.055), transparent 62%),
+    linear-gradient(180deg, #121417, #0c0e10 62%);
+  background-color: #0e1013;
+  box-shadow:
+    0 40px 110px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.admin__head {
+  gap: 18px;
+  padding: 18px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent);
+}
+
+.admin__title {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+
+.admin__sub {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+.admin__close {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9px;
+}
+
+.admin__body {
+  flex-direction: row;
+}
+
+/* Tabs become a vertical rail on wide screens, a scrolling strip on narrow. */
+.admin__tabs {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 190px;
+  flex: none;
+  padding: 14px 12px;
+  border-bottom: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: visible;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.admin__tab {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  color: var(--text-3);
+}
+
+.admin__tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.admin__tab.is-active {
+  color: var(--text);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent), transparent 88%),
+    rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.admin__panes {
+  flex: 1 1 auto;
+  padding: 22px 26px 28px;
+  scrollbar-width: thin;
+}
+
+.adminpane__head {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.adminpane__head h3 {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+.adminpane__count {
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+}
+
+/* Rows read as wide cards now that there is room for it. */
+.adminrow {
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.adminrow + .adminrow {
+  margin-top: 8px;
+}
+
+.adminrow:hover {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.adminrow__handle {
+  font-size: 12.5px;
+}
+
+.adminrow__meta {
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+.adminrow__acts {
+  max-width: 74%;
+}
+
+.adminbtn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 9.5px;
+}
+
+.admininput {
+  height: 30px;
+  border-radius: 8px;
+}
+
+.admininput--wide {
+  min-width: 300px;
+}
+
+/* Badge builder */
+.admin__badgeform {
+  display: block;
+  padding: 18px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+}
+
+.admin__badgepreview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.09);
+}
+
+.admin__badgepreview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin__badgepreview-text strong {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.admin__badgepreview-text span {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+  max-width: 62ch;
+}
+
+.admin__badgegrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.admin__badgeform-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.admin__field > span {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+/* Two-up settings rows on a wide sheet. */
+.admin__pane[data-admin-pane='settings'] #adminSettings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin__pane[data-admin-pane='settings'] #adminSettings > .adminpane__head {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+}
+
+.admin__pane[data-admin-pane='settings'] #adminSettings > .adminrow {
+  margin-top: 0;
+}
+
+.admin__pane[data-admin-pane='settings'] #adminSettings > .adminrow:has(.admininput--wide) {
+  grid-column: 1 / -1;
+}
+
+.admin__pane[data-admin-pane='settings'] .admininput--wide {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Narrow screens fall back to the horizontal tab strip. */
+@media (max-width: 900px) {
+  .admin__sheet {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .admin__body {
+    flex-direction: column;
+  }
+
+  .admin__tabs {
+    flex-direction: row;
+    width: auto;
+    padding: 10px 12px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .admin__tab {
+    height: 30px;
+    padding: 0 12px;
+  }
+
+  .admin__tab.is-active {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  .admin__panes {
+    padding: 16px 14px 24px;
+  }
+
+  .admin__badgegrid,
+  .admin__pane[data-admin-pane='settings'] #adminSettings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adminrow__acts {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge,
+  .badge__tip {
+    transition: none;
+  }
+}
+
+/* ───────────────────── 4. Boot loader always animates ────────────────────── */
+
+/* The global `prefers-reduced-motion` reset in styles.css forces every
+   animation to 0.001ms, and the "reduce motion" preference did the same, so the
+   loader's ring and progress bar sat frozen. The loader is a short, one-off
+   indicator rather than ambient motion, so it is exempt: it always spins. */
+.boot__ring {
+  animation: bootSpin 1.15s linear infinite !important;
+}
+
+.boot__ring::after {
+  animation: bootSpin 1.8s linear infinite reverse !important;
+}
+
+.boot__fill {
+  animation: bootSlide 1.35s ease-in-out infinite !important;
+}
+
+.boot__panel {
+  animation: bootRise 0.5s cubic-bezier(0.22, 0.61, 0.24, 1) both !important;
+}
+
+.boot__dot {
+  animation: bootPulse 1.6s ease-in-out infinite !important;
+}
+
+@keyframes bootPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+/* A soft sweep across the whole panel so the screen never looks static. */
+.boot__bar {
+  position: relative;
+}
+
+.boot__bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent
+  );
+  animation: bootSweep 2.4s ease-in-out infinite !important;
+}
+
+@keyframes bootSweep {
+  0% { transform: translateX(-100%); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+/* The "Reduce motion" preference (body.is-calm) collapses every animation to
+   0.001ms with a universal `!important` rule, which is what made the loader
+   look frozen. These selectors are one class more specific, so the boot screen
+   keeps animating no matter which motion setting the visitor has chosen. */
+body.is-calm .boot__ring {
+  animation: bootSpin 1.15s linear infinite !important;
+}
+
+body.is-calm .boot__ring::after {
+  animation: bootSpin 1.8s linear infinite reverse !important;
+}
+
+body.is-calm .boot__fill {
+  animation: bootSlide 1.35s ease-in-out infinite !important;
+}
+
+body.is-calm .boot__dot {
+  animation: bootPulse 1.6s ease-in-out infinite !important;
+}
+
+body.is-calm .boot__panel {
+  animation: bootRise 0.5s cubic-bezier(0.22, 0.61, 0.24, 1) both !important;
+}
+
+body.is-calm .boot__bar::after {
+  animation: bootSweep 2.4s ease-in-out infinite !important;
+}

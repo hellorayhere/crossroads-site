@@ -94,7 +94,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.7.0';
+  const BUILD_VERSION = '7.8.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -111,20 +111,43 @@
     } catch (_) {}
   }
 
-  /* ── boot loader ── */
+  /* ── boot loader ──
+   * The loader is only on screen while a stored session is being restored, and
+   * that round-trip can finish in a few milliseconds on a warm connection — too
+   * fast to see the ring spin or the bar slide. Hold it for a short minimum so
+   * the animation always plays, and restart the animations every time it opens
+   * so a second visit animates too. */
+  const BOOT_MIN_MS = 1100;
+  let bootShownAt = 0;
+  let bootHideTimer = null;
+
   function showBoot(text) {
     const el = $('boot');
     if (!el) return;
     if (text) $('bootStatus').textContent = text;
+    clearTimeout(bootHideTimer);
+    bootHideTimer = null;
+    bootShownAt = Date.now();
     el.hidden = false;
     document.body.classList.add('is-booting');
+    /* Re-trigger the CSS animations from the top on every open. */
+    el.classList.remove('is-animating');
+    void el.offsetWidth;
+    el.classList.add('is-animating');
   }
 
   function hideBoot() {
     const el = $('boot');
-    if (el) el.hidden = true;
-    document.body.classList.remove('is-booting');
-    document.documentElement.classList.remove('is-restoring');
+    if (!el) return;
+    const wait = Math.max(0, BOOT_MIN_MS - (Date.now() - bootShownAt));
+    clearTimeout(bootHideTimer);
+    bootHideTimer = setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove('is-animating');
+      document.body.classList.remove('is-booting');
+      document.documentElement.classList.remove('is-restoring');
+      bootHideTimer = null;
+    }, wait);
   }
 
   /* ───────────────────────────── utilities ───────────────────────────── */
@@ -3437,7 +3460,7 @@
     settingsBio.value = state.bio || '';
     $('settingsCount').textContent = `${state.username.length} / 15`;
     $('settingsDisplayCount').textContent = `${state.displayName.length} / 10`;
-    $('settingsBioCount').textContent = `${(state.bio || '').length} / 15`;
+    $('settingsBioCount').textContent = `${(state.bio || '').length} / 50`;
     draftAvatar = state.avatar;
     draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
     draftBanner = state.banner || '';
@@ -3503,7 +3526,7 @@
   });
 
   settingsBio.addEventListener('input', () => {
-    $('settingsBioCount').textContent = `${settingsBio.value.length} / 15`;
+    $('settingsBioCount').textContent = `${settingsBio.value.length} / 50`;
     $('profileSaved').textContent = 'Unsaved';
   });
 
@@ -4487,16 +4510,26 @@
     const layer = $('siteBg');
     if (!layer) return;
     const f = frameOf(frame);
+    const root = document.documentElement;
     if (!src) {
       layer.classList.add('is-empty');
       layer.style.backgroundImage = '';
       layer.style.transform = 'scale(1)';
+      root.style.removeProperty('--site-bg-image');
+      root.style.removeProperty('--site-bg-pos');
+      document.body.classList.remove('has-site-bg');
       return;
     }
     layer.classList.remove('is-empty');
     layer.style.backgroundImage = `url("${src}")`;
     layer.style.backgroundPosition = `${f.x}% ${f.y}%`;
     layer.style.transform = `scale(${f.zoom / 100})`;
+    /* Mirror the same picture onto the full-screen DM surfaces (Direct message
+     * settings, Friends, New message) so the personal background follows the
+     * user everywhere instead of stopping at the chat shell. */
+    root.style.setProperty('--site-bg-image', `url("${src}")`);
+    root.style.setProperty('--site-bg-pos', `${f.x}% ${f.y}%`);
+    document.body.classList.add('has-site-bg');
   }
 
   function syncBackgroundUI() {
@@ -5296,8 +5329,14 @@
   function buildBadge(uidValue) {
     const badge = badgeFor(uidValue);
     if (!badge || !badge.name) return null;
+    /* The chip shows only the picture/icon; the name is revealed on hover so
+     * the line under the handle stays a single small mark. */
     const wrap = document.createElement('div');
     wrap.className = 'badge';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'img');
+    wrap.setAttribute('aria-label', badge.name);
+    wrap.dataset.badgeName = badge.name;
     if (badge.image) {
       const img = document.createElement('img');
       img.className = 'badge__img';
@@ -5311,10 +5350,10 @@
       icon.textContent = badge.icon;
       wrap.appendChild(icon);
     }
-    const name = document.createElement('span');
-    name.className = 'badge__name';
-    name.textContent = badge.name;
-    wrap.appendChild(name);
+    const tip = document.createElement('span');
+    tip.className = 'badge__tip';
+    tip.textContent = badge.name;
+    wrap.appendChild(tip);
     return wrap;
   }
 
@@ -5901,6 +5940,37 @@
       });
     });
   });
+  /* Live preview of the badge mark: image wins, icon is the fallback. */
+  function syncBadgePreview() {
+    const box = $('adminBadgePreview');
+    if (!box) return;
+    const icon = ($('adminBadgeIcon').value || '').trim();
+    const image = adminState.badgeImage;
+    box.textContent = '';
+    if (image) {
+      const img = document.createElement('img');
+      img.className = 'badge__img';
+      img.src = image;
+      img.alt = '';
+      box.appendChild(img);
+    } else if (icon) {
+      const span = document.createElement('span');
+      span.className = 'badge__icon';
+      span.textContent = icon;
+      box.appendChild(span);
+    } else {
+      const span = document.createElement('span');
+      span.className = 'badge__icon badge__icon--empty';
+      span.textContent = '?';
+      box.appendChild(span);
+    }
+    const tip = document.createElement('span');
+    tip.className = 'badge__tip';
+    tip.textContent = ($('adminBadgeName').value || '').trim() || 'Badge name';
+    box.appendChild(tip);
+    box.dataset.empty = image || icon ? 'false' : 'true';
+  }
+
   if ($('adminBadgeFile')) {
     $('adminBadgeFile').addEventListener('change', async (event) => {
       const file = event.target.files && event.target.files[0];
@@ -5912,6 +5982,16 @@
       } catch (err) {
         toast(err.message || 'That image could not be used.', 'error');
       }
+      syncBadgePreview();
+    });
+  }
+  if ($('adminBadgeIcon')) $('adminBadgeIcon').addEventListener('input', syncBadgePreview);
+  if ($('adminBadgeName')) $('adminBadgeName').addEventListener('input', syncBadgePreview);
+  if ($('adminBadgeClearMark')) {
+    $('adminBadgeClearMark').addEventListener('click', () => {
+      adminState.badgeImage = '';
+      if ($('adminBadgeIcon')) $('adminBadgeIcon').value = '';
+      syncBadgePreview();
     });
   }
   if ($('adminBadgeGive')) {
@@ -5920,13 +6000,19 @@
       const name = ($('adminBadgeName').value || '').trim();
       const icon = ($('adminBadgeIcon').value || '').trim();
       if (!uidValue) return toast('Pick a member first.', 'error');
+      /* A badge is a mark, so the image/icon has to exist before it is given. */
+      if (!adminState.badgeImage && !icon) {
+        return toast('Add a badge image or icon first.', 'error');
+      }
       if (!name) return toast('Give the badge a name.', 'error');
       adminSend('badge-set', { uid: uidValue, name, icon, image: adminState.badgeImage });
       $('adminBadgeName').value = '';
       $('adminBadgeIcon').value = '';
       adminState.badgeImage = '';
+      syncBadgePreview();
     });
   }
+  syncBadgePreview();
 
   function boot() {
     loadPrefs();

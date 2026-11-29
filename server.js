@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.7.0';
+const BUILD = '7.8.0';
 
 const LIMITS = {
   username: 15,
@@ -22,7 +22,7 @@ const LIMITS = {
   password: 72,
   text: 50,
   dm: 50,
-  bio: 15,
+  bio: 50,
   doxTitle: 80,
   doxBody: 6000,
   avatar: 25 * 1024 * 1024,
@@ -1537,6 +1537,12 @@ wss.on('connection', (ws) => {
           };
           if (typeof msg.image === 'string' && msg.image.startsWith('data:') && isDataImage(msg.image) && msg.image.length <= LIMITS.webhookImage) {
             badge.image = await storage.ingest(msg.image);
+          }
+          /* A badge is a mark first: without an image or an icon there is
+           * nothing to render under the handle. */
+          if (!badge.image && !badge.icon) {
+            send(ws, { t: 'error', message: 'Add a badge image or icon first.' });
+            break;
           }
           state.badges[target.uid] = badge;
           broadcast({ t: 'badge', uid: target.uid, badge: badgeOf(target.uid) });
