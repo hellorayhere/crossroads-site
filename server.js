@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.10.0';
+const BUILD = '7.11.0';
 
 const LIMITS = {
   username: 15,
@@ -545,14 +545,71 @@ function broadcast(payload, skip) {
   }
 }
 
+/* A message, DM, dox or content card is stored with a copy of the author's
+ * identity taken at the moment it was created. That copy goes stale the
+ * instant the person changes their picture, banner, framing or display name,
+ * so every presenter below re-reads the live account and overlays the current
+ * values. The stored copy is only a fallback for an author whose account no
+ * longer exists. This is what keeps a reload, a fresh tab or a client that was
+ * offline during the change from ever showing an old picture. */
+function liveIdentity(uidValue) {
+  const account = uidValue ? accountByUid(uidValue) : null;
+  if (!account) return null;
+  return {
+    username: account.username,
+    name: account.displayName || account.username,
+    avatar: storage.present(account.avatar || ''),
+    avatarZoom: account.avatarZoom || 100,
+    avatarX: account.avatarX == null ? 50 : account.avatarX,
+    avatarY: account.avatarY == null ? 50 : account.avatarY,
+    banner: storage.present(account.banner || ''),
+    bannerZoom: account.bannerZoom || 100,
+    bannerX: account.bannerX == null ? 50 : account.bannerX,
+    bannerY: account.bannerY == null ? 50 : account.bannerY,
+    badge: badgeOf(account.uid),
+  };
+}
+
 function presentMessage(entry) {
   const out = { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  const who = liveIdentity(entry.uid);
+  if (who) {
+    out.username = who.username;
+    out.name = who.name;
+    out.avatar = who.avatar;
+    out.avatarZoom = who.avatarZoom;
+    out.avatarX = who.avatarX;
+    out.avatarY = who.avatarY;
+    out.banner = who.banner;
+    out.bannerZoom = who.bannerZoom;
+    out.bannerX = who.bannerX;
+    out.bannerY = who.bannerY;
+    out.badge = who.badge;
+  }
   if (out.reply && out.reply.media) out.reply = { ...out.reply, media: storage.present(out.reply.media) };
   return out;
 }
 
 function presentDm(entry) {
   const out = { ...entry, avatar: storage.present(entry.avatar || ''), media: storage.present(entry.media || '') };
+  const from = liveIdentity(entry.from);
+  if (from) {
+    out.fromUsername = from.username;
+    out.fromName = from.name;
+    out.fromAvatar = from.avatar;
+    out.fromAvatarZoom = from.avatarZoom;
+    out.fromAvatarX = from.avatarX;
+    out.fromAvatarY = from.avatarY;
+  }
+  const to = liveIdentity(entry.to);
+  if (to) {
+    out.toUsername = to.username;
+    out.toName = to.name;
+    out.toAvatar = to.avatar;
+    out.toAvatarZoom = to.avatarZoom;
+    out.toAvatarX = to.avatarX;
+    out.toAvatarY = to.avatarY;
+  }
   if (out.reply && out.reply.media) out.reply = { ...out.reply, media: storage.present(out.reply.media) };
   return out;
 }
@@ -570,12 +627,27 @@ function blockedBetween(a, b) {
 }
 
 function presentDox(entry) {
-  return {
+  const out = {
     ...entry,
     avatar: storage.present(entry.avatar || ''),
     likes: Array.isArray(entry.likes) ? entry.likes.slice() : [],
     dislikes: Array.isArray(entry.dislikes) ? entry.dislikes.slice() : [],
   };
+  const who = liveIdentity(entry.uid);
+  if (who) {
+    out.username = who.username;
+    out.name = who.name;
+    out.avatar = who.avatar;
+    out.avatarZoom = who.avatarZoom;
+    out.avatarX = who.avatarX;
+    out.avatarY = who.avatarY;
+    out.banner = who.banner;
+    out.bannerZoom = who.bannerZoom;
+    out.bannerX = who.bannerX;
+    out.bannerY = who.bannerY;
+    out.badge = who.badge;
+  }
+  return out;
 }
 
 function snapshot(account) {
@@ -658,12 +730,27 @@ function toastAllAdmins(message) {
 }
 
 function presentContent(entry) {
-  return {
+  const out = {
     ...entry,
     avatar: storage.present(entry.avatar || ''),
     media: storage.present(entry.media || ''),
     badge: badgeOf(entry.uid),
   };
+  const who = liveIdentity(entry.uid);
+  if (who) {
+    out.username = who.username;
+    out.name = who.name;
+    out.avatar = who.avatar;
+    out.avatarZoom = who.avatarZoom;
+    out.avatarX = who.avatarX;
+    out.avatarY = who.avatarY;
+    out.banner = who.banner;
+    out.bannerZoom = who.bannerZoom;
+    out.bannerX = who.bannerX;
+    out.bannerY = who.bannerY;
+    out.badge = who.badge;
+  }
+  return out;
 }
 
 function rateLimited(meta) {
