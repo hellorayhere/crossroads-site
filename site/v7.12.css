@@ -32,11 +32,10 @@
   align-items: flex-start;
   flex-wrap: nowrap;
   gap: 7px;
-  /* Lift the name row above the avatar's baseline and pull it in toward the
-     picture, so the identity reads as one block instead of drifting right.
-     The extra bottom padding raises the whole block: with `align-items:
-     flex-end` on the row, padding pushes the names up, not down. */
-  padding-bottom: 20px;
+  /* The identity block is bottom-aligned with the avatar, so bottom padding
+     lifts it. Keep that lift small: the names and badge belong just below the
+     banner, not on top of it. */
+  padding-bottom: 2px;
   margin-left: -4px;
   min-width: 0;
 }
@@ -1068,6 +1067,106 @@
 
 @media (max-width: 640px) {
   #profileCard .profilecard__ident {
-    padding-bottom: 20px;
+    padding-bottom: 0;
   }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   11. Profile badge: no plate, no ring, no outline — just the mark
+   The badge chip styling from v7.7/v7.8 (accent-tinted background, 1px
+   border, rounded plate) is meant for inline chips in a message row. On a
+   profile it reads as a box drawn around the picture. On both the profile
+   preview and the mini profile the mark is now only the image or the glyph.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+#profileCard .profilecard__badge .badge,
+.profilepreview__badge .badge,
+#profileCard .profilecard__card.has-accent .profilecard__badge .badge,
+.profilecard__card.has-accent .profilecard__badge .badge {
+  border: 0 !important;
+  outline: 0 !important;
+  background: none !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  overflow: visible;
+}
+
+#profileCard .profilecard__badge .badge:hover,
+#profileCard .profilecard__badge .badge:focus-visible,
+#profileCard .profilecard__badge .badge:active,
+.profilepreview__badge .badge:hover,
+.profilepreview__badge .badge:focus-visible {
+  border: 0 !important;
+  outline: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+/* The picture is the badge: show all of it, clip none of it. */
+#profileCard .profilecard__badge .badge .badge__img,
+.profilepreview__badge .badge .badge__img {
+  width: 100%;
+  height: 100%;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: none !important;
+  object-fit: contain;
+  display: block;
+}
+
+/* A glyph badge keeps its colour but loses any chip chrome. */
+#profileCard .profilecard__badge .badge .badge__icon,
+.profilepreview__badge .badge .badge__icon {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* On a coloured card the glyph follows the card's ink so it stays legible
+   without a plate behind it. */
+.profilecard__card.has-accent .profilecard__badge .badge .badge__icon,
+#profileCard .profilecard__card.has-accent .profilecard__badge .badge .badge__icon {
+  color: var(--pc-ink, #fff);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* With no plate behind it a light badge picture can wash out on a light
+   accent. A silhouette drop-shadow (it follows the image's alpha, not a box)
+   keeps the mark readable without drawing any kind of outline around it. */
+#profileCard .profilecard__badge .badge .badge__img,
+.profilepreview__badge .badge .badge__img {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+/* ─────────────────────────── 12. True accent, no wash ───────────────────────
+   The card used to lay a white-to-black gradient over the member's colour. That
+   gradient is what made every pick look a shade or two lighter than the swatch
+   the member chose — most obviously Black (#000000), which came out as charcoal.
+   The colour is now painted flat and exact. The banner gets the same treatment
+   so it reads as the same colour as the body; a hairline keeps the header edge. */
+
+.profilecard__card.has-accent,
+#profileCard .profilecard__card.has-accent {
+  background-color: var(--pc-accent) !important;
+  background-image: none !important;
+}
+
+.profilecard__card.has-accent .profilecard__banner,
+#profileCard .profilecard__card.has-accent .profilecard__banner {
+  background-color: var(--pc-accent) !important;
+  background-image: none !important;
+  border-bottom: 1px solid var(--pc-line, rgba(255, 255, 255, 0.22));
+}
+
+/* Black needs a whisper of an edge or it dissolves into the page behind it.
+   This is a border on the card, not a tint over the colour. */
+.profilecard__card.has-accent[data-accent-dark="1"],
+#profileCard .profilecard__card.has-accent[data-accent-dark="1"] {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 24px 60px rgba(0, 0, 0, 0.62);
 }

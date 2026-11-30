@@ -96,7 +96,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.15.0';
+  const BUILD_VERSION = '7.18.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -4397,6 +4397,7 @@
         card.style.setProperty('--pc-glow', `rgba(${r}, ${g}, ${b}, 0.30)`);
       } else {
         card.classList.remove('has-accent');
+        delete card.dataset.accentDark;
         ['--pc-accent', '--pc-ink', '--pc-ink-dim', '--pc-surface',
          '--pc-surface-strong', '--pc-surface-hover', '--pc-line', '--pc-glow']
           .forEach((p) => card.style.removeProperty(p));
