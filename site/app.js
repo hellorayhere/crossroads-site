@@ -94,7 +94,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.9.0';
+  const BUILD_VERSION = '7.10.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -643,44 +643,14 @@
         break;
 
       case 'profile': {
-        state.online = state.online.map((u) =>
-          u.uid === msg.uid
-            ? {
-                ...u,
-                name: msg.name,
-                username: msg.username,
-                displayName: msg.displayName,
-                avatar: msg.avatar,
-                avatarZoom: msg.avatarZoom,
-                avatarX: msg.avatarX,
-                avatarY: msg.avatarY,
-              }
-            : u
-        );
-        state.messages.forEach((m) => {
-          if (m.uid === msg.uid) {
-            m.name = msg.name;
-            m.username = msg.username;
-            m.avatar = msg.avatar;
-          }
-        });
-        state.doxes.forEach((d) => {
-          if (d.uid === msg.uid) {
-            d.name = msg.name;
-            d.username = msg.username;
-            d.avatar = msg.avatar;
-          }
-        });
         if (msg.uid === state.uid) applyProfile(msg);
-        renderChat();
-        renderPeople();
-        renderMembers();
-        renderDoxes();
+        syncProfileEverywhere(msg);
         break;
       }
 
       case 'profile-ok':
         applyProfile(msg.profile);
+        if (msg.profile) syncProfileEverywhere(msg.profile);
         $('profileSaved').textContent = 'Saved';
         break;
 
@@ -4031,6 +4001,89 @@
 
   function findMember(uidValue) {
     return state.online.find((u) => u.uid === uidValue) || null;
+  }
+
+  /* A profile change has to reach every place that keeps its own copy of that
+     member: message rows, DM bubbles, dox entries, content cards, the friends
+     and pending lists, the member list and an open mini profile card. Each
+     snapshot is patched in place (picture, framing, banner, name, handle) and
+     then the visible surfaces repaint, so a new picture or banner shows up
+     immediately everywhere instead of waiting for a reload. */
+  function syncProfileEverywhere(profile) {
+    if (!profile || !profile.uid) return;
+    const uidValue = profile.uid;
+
+    const patch = (row) => {
+      if (!row) return row;
+      if (profile.name !== undefined) row.name = profile.name;
+      if (profile.username !== undefined) row.username = profile.username;
+      if (profile.displayName !== undefined) row.displayName = profile.displayName;
+      if (profile.avatar !== undefined) row.avatar = profile.avatar;
+      if (profile.avatarZoom !== undefined) row.avatarZoom = profile.avatarZoom;
+      if (profile.avatarX !== undefined) row.avatarX = profile.avatarX;
+      if (profile.avatarY !== undefined) row.avatarY = profile.avatarY;
+      if (profile.banner !== undefined) row.banner = profile.banner;
+      if (profile.bannerZoom !== undefined) row.bannerZoom = profile.bannerZoom;
+      if (profile.bannerX !== undefined) row.bannerX = profile.bannerX;
+      if (profile.bannerY !== undefined) row.bannerY = profile.bannerY;
+      if (profile.bio !== undefined) row.bio = profile.bio;
+      if (profile.badge !== undefined) row.badge = profile.badge;
+      return row;
+    };
+
+    state.online.forEach((u) => {
+      if (u.uid === uidValue) patch(u);
+    });
+    state.messages.forEach((m) => {
+      if (m.uid === uidValue) patch(m);
+    });
+    state.doxes.forEach((d) => {
+      if (d.uid === uidValue) patch(d);
+    });
+    (state.content || []).forEach((c) => {
+      if (c.uid === uidValue) patch(c);
+    });
+
+    /* DM records freeze a copy of both participants at send time. */
+    state.dms.forEach((m) => {
+      if (m.from === uidValue) {
+        if (profile.name !== undefined) m.fromName = profile.name;
+        if (profile.username !== undefined) m.fromUsername = profile.username;
+        if (profile.avatar !== undefined) m.fromAvatar = profile.avatar;
+        if (profile.avatarZoom !== undefined) m.fromAvatarZoom = profile.avatarZoom;
+        if (profile.avatarX !== undefined) m.fromAvatarX = profile.avatarX;
+        if (profile.avatarY !== undefined) m.fromAvatarY = profile.avatarY;
+      }
+      if (m.to === uidValue) {
+        if (profile.name !== undefined) m.toName = profile.name;
+        if (profile.username !== undefined) m.toUsername = profile.username;
+        if (profile.avatar !== undefined) m.toAvatar = profile.avatar;
+        if (profile.avatarZoom !== undefined) m.toAvatarZoom = profile.avatarZoom;
+        if (profile.avatarX !== undefined) m.toAvatarX = profile.avatarX;
+        if (profile.avatarY !== undefined) m.toAvatarY = profile.avatarY;
+      }
+    });
+
+    /* The peer cache backs the DM list, the thread header, friends and the
+       new-message picker, so it is refreshed rather than left behind. */
+    dmPeerCache[uidValue] = patch({
+      ...(dmPeerCache[uidValue] || {}),
+      uid: uidValue,
+    });
+
+    renderChat();
+    renderPeople();
+    renderMembers();
+    renderDoxes();
+    renderContent();
+    renderDms();
+    renderPending();
+    renderFriends();
+    if (dmActive) renderDmThread({ scroll: false });
+    if (!$('profileCard').hidden && profileCardUid === uidValue) {
+      profileCardPerson = patch({ ...profileCardPerson, ...profile });
+      renderProfileCard(profileCardPerson);
+    }
   }
 
   function paintBanner(wrap, banner, frame) {

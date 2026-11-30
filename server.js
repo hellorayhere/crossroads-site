@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.9.0';
+const BUILD = '7.10.0';
 
 const LIMITS = {
   username: 15,
@@ -1297,7 +1297,7 @@ wss.on('connection', (ws) => {
       const action = msg.action;
       if (action === 'request') {
         if (edge && (edge.status === 'accepted' || edge.status === 'out')) {
-          send(ws, { t: 'friends', friends: mine });
+          sendToUid(account.uid, { t: 'friends', friends: mine });
           return;
         }
         if (blockedBetween(account.uid, target.uid)) {
@@ -1324,7 +1324,9 @@ wss.on('connection', (ws) => {
         return;
       }
       persist();
-      send(ws, { t: 'friends', friends: mine });
+      /* Every session of both people needs the new edge, not just the tab that
+       * pressed the button, otherwise a second window keeps a stale list. */
+      sendToUid(account.uid, { t: 'friends', friends: mine });
       sendToUid(target.uid, { t: 'friends', friends: theirs });
       return;
     }
