@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.19.0';
+const BUILD = '7.20.0';
 
 const LIMITS = {
   username: 15,
@@ -452,6 +452,7 @@ function publicProfile(account) {
     bgX: account.bgX == null ? 50 : account.bgX,
     bgY: account.bgY == null ? 50 : account.bgY,
     createdAt: account.createdAt || 0,
+    completenessHidden: Boolean(account.completenessHidden),
     badge: badgeOf(account.uid),
     owner: isOwner(account),
     admin: isAdmin(account),
@@ -1335,6 +1336,18 @@ wss.on('connection', (ws) => {
       const profile = publicProfile(account);
       broadcast({ t: 'profile', ...profile });
       broadcast({ t: 'presence', online: online() });
+      send(ws, { t: 'profile-ok', profile });
+      return;
+    }
+
+    /* ---- dismiss / restore the profile completeness nudge ---- */
+    /* Kept separate from the profile handler so toggling it can never blank
+     * a display name or bio: this message touches exactly one flag. */
+    if (msg.t === 'completeness') {
+      if (typeof msg.hidden === 'boolean') account.completenessHidden = msg.hidden;
+      persist();
+      const profile = publicProfile(account);
+      broadcast({ t: 'profile', ...profile });
       send(ws, { t: 'profile-ok', profile });
       return;
     }

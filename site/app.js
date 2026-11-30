@@ -39,6 +39,7 @@
     bannerY: 50,
     webhooks: [],
     createdAt: 0,
+    completenessHidden: false,
     messages: [],
     dms: [],
     blocks: [],
@@ -96,7 +97,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.19.0';
+  const BUILD_VERSION = '7.20.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -957,6 +958,7 @@
     state.bannerX = profile.bannerX == null ? 50 : profile.bannerX;
     state.bannerY = profile.bannerY == null ? 50 : profile.bannerY;
     if (profile.createdAt) state.createdAt = profile.createdAt;
+    state.completenessHidden = Boolean(profile.completenessHidden);
 
     applyTheme(state.theme, false);
     applyAccent(state.accent);
@@ -3642,12 +3644,30 @@
     }
 
     /* Completeness is a small nudge, not a score: picture, banner, display
-       name and bio each carry a quarter. */
+       name and bio each carry a quarter. It can be dismissed, and the choice
+       is stored on the account so it survives a refresh or a new device. */
     const filled = [Boolean(draftAvatar), Boolean(draftBanner), Boolean(display), Boolean(bio)].filter(Boolean).length;
     const pct = Math.round((filled / 4) * 100);
     if ($('ppMeterFill')) $('ppMeterFill').style.width = pct + '%';
     if ($('ppMeterVal')) $('ppMeterVal').textContent = pct + '%';
+    syncCompletenessUI();
   }
+
+  function syncCompletenessUI() {
+    const hidden = Boolean(state.completenessHidden);
+    if ($('ppMeter')) $('ppMeter').hidden = hidden;
+    if ($('ppMeterOff')) $('ppMeterOff').hidden = !hidden;
+  }
+
+  function setCompletenessHidden(hidden) {
+    state.completenessHidden = hidden;
+    syncCompletenessUI();
+    send({ t: 'completeness', hidden });
+    toast(hidden ? 'Completeness hidden. It stays hidden until you show it again.' : 'Completeness shown again.');
+  }
+
+  if ($('ppSkip')) $('ppSkip').addEventListener('click', () => setCompletenessHidden(true));
+  if ($('ppShowMeter')) $('ppShowMeter').addEventListener('click', () => setCompletenessHidden(false));
 
   function checkSettingsName() {
     clearTimeout(settingsNameTimer);
@@ -4355,6 +4375,20 @@
       y: merged.avatarY,
     });
 
+    /* Remember who this card belongs to so the picture can be opened full size
+       with the right name underneath it. */
+    const avatarEl = $('pcAvatar');
+    if (avatarEl) {
+      avatarEl.dataset.zoomSrc = merged.avatar || '';
+      avatarEl.dataset.zoomWho = (display || username || '').trim();
+      avatarEl.classList.toggle('is-zoomable', Boolean(merged.avatar));
+      avatarEl.setAttribute('role', merged.avatar ? 'button' : 'img');
+      avatarEl.setAttribute('tabindex', merged.avatar ? '0' : '-1');
+      avatarEl.setAttribute('aria-label', merged.avatar
+        ? 'View ' + (display || username || 'this member') + '\u2019s picture full size'
+        : (display || username || 'Member') + '\u2019s picture');
+    }
+
     const banner = (isSelf ? state.banner : merged.banner) || '';
     paintBanner($('pcBanner'), banner, {
       zoom: isSelf ? state.bannerZoom : merged.bannerZoom,
@@ -4511,6 +4545,58 @@
       openDm(uidValue);
     });
   }
+
+  /* ── profile card: picture zoom ── */
+
+  function openAvatarZoom(src, who) {
+    const box = $('avatarZoom');
+    if (!box || !src) return;
+    const img = $('avatarZoomImg');
+    if (img) img.src = src;
+    if ($('avatarZoomWho')) $('avatarZoomWho').textContent = who ? who : '';
+    box.hidden = false;
+    /* Let the browser paint the hidden -> visible change before animating. */
+    requestAnimationFrame(() => box.classList.add('is-open'));
+    document.body.classList.add('is-zooming');
+    if ($('avatarZoomClose')) $('avatarZoomClose').focus({ preventScroll: true });
+  }
+
+  function closeAvatarZoom() {
+    const box = $('avatarZoom');
+    if (!box || box.hidden) return;
+    box.classList.remove('is-open');
+    document.body.classList.remove('is-zooming');
+    const done = () => {
+      box.hidden = true;
+      const img = $('avatarZoomImg');
+      if (img) img.removeAttribute('src');
+    };
+    /* Match the fade; a timeout keeps it working when transitions are off. */
+    setTimeout(done, 180);
+  }
+
+  if ($('pcAvatar')) {
+    $('pcAvatar').addEventListener('click', () => {
+      const el = $('pcAvatar');
+      const src = el.dataset.zoomSrc || '';
+      if (!src) return;
+      openAvatarZoom(src, el.dataset.zoomWho || '');
+    });
+    $('pcAvatar').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const el = $('pcAvatar');
+      if (!el.dataset.zoomSrc) return;
+      event.preventDefault();
+      openAvatarZoom(el.dataset.zoomSrc, el.dataset.zoomWho || '');
+    });
+  }
+
+  if ($('avatarZoomScrim')) $('avatarZoomScrim').addEventListener('click', closeAvatarZoom);
+  if ($('avatarZoomClose')) $('avatarZoomClose').addEventListener('click', closeAvatarZoom);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAvatarZoom();
+  });
 
   /* ── profile card: friends + block ── */
 
