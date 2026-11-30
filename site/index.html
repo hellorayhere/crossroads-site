@@ -9,18 +9,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.11.0" />
-<link rel="stylesheet" href="v6.css?v=7.11.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.11.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.11.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.11.0" />
-<link rel="stylesheet" href="v7.css?v=7.11.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.11.0" />
-<link rel="stylesheet" href="v7.5.css?v=7.11.0" />
-<link rel="stylesheet" href="v7.6.css?v=7.11.0" />
-<link rel="stylesheet" href="v7.7.css?v=7.11.0" />
-  <link rel="stylesheet" href="v7.8.css?v=7.11.0" />
-  <link rel="stylesheet" href="v7.9.css?v=7.11.0" />
+<link rel="stylesheet" href="styles.css?v=7.12.0" />
+<link rel="stylesheet" href="v6.css?v=7.12.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.12.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.12.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.12.0" />
+<link rel="stylesheet" href="v7.css?v=7.12.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.12.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.12.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.12.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.12.0" />
+  <link rel="stylesheet" href="v7.8.css?v=7.12.0" />
+  <link rel="stylesheet" href="v7.9.css?v=7.12.0" />
+  <link rel="stylesheet" href="v7.12.css?v=7.12.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -57,7 +58,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.11.0</span>
+      <span>Build 7.12.0</span>
     </div>
   </div>
 </div>
@@ -107,7 +108,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.11.0</span>
+      <span class="auth__foot-item">Build 7.12.0</span>
     </div>
   </div>
 
@@ -376,9 +377,7 @@
         <header class="contentfeed__head">
           <div>
             <h2 class="page__title">Content</h2>
-            <p class="page__sub">Videos and GIFs only &mdash; no text posts. Use the same attach button as the chatroom.</p>
           </div>
-          <span class="pill" id="contentPill">0 posts</span>
         </header>
 
         <div class="contentfeed__grid" id="contentGrid"></div>
@@ -396,10 +395,14 @@
           </div>
 
           <div class="contentcomposer__row">
-            <button type="button" class="composer__icon" id="contentAttachBtn" title="Attach a video or GIF" aria-label="Attach a video or GIF">Attach</button>
-            <span class="contentcomposer__hint">MP4, WEBM or GIF &middot; up to 250 MB</span>
+            <button type="button" class="composer__icon" id="contentAttachBtn" title="Attach an image, GIF or video" aria-label="Attach an image, GIF or video">Attach</button>
+            <span class="contentcomposer__hint">Image, GIF or video &middot; up to 250 MB</span>
             <button type="button" class="btn btn--solid btn--sm" id="contentPostBtn">Post</button>
             <div class="attachmenu" id="contentAttachMenu" hidden>
+              <button type="button" class="attachmenu__item" data-attach="image">
+                <span class="attachmenu__label">Image</span>
+                <span class="attachmenu__note">PNG, JPG or WEBP &middot; up to 25 MB &middot; compressed for speed</span>
+              </button>
               <button type="button" class="attachmenu__item" data-attach="gif">
                 <span class="attachmenu__label">GIF</span>
                 <span class="attachmenu__note">Animation preserved &middot; up to 25 MB</span>
@@ -410,6 +413,7 @@
               </button>
             </div>
           </div>
+          <input type="file" id="contentFileImage" accept="image/png,image/jpeg,image/webp" hidden />
           <input type="file" id="contentFileGif" accept="image/gif" hidden />
           <input type="file" id="contentFileVideo" accept="video/mp4,video/webm,video/quicktime" hidden />
         </div>
@@ -680,6 +684,29 @@
             <span class="pill pill--soft" id="profileSaved">Saved</span>
           </div>
           <form id="profileForm" class="card__body">
+            <div class="profilepreview" id="profilePreview" aria-label="Live profile preview">
+              <div class="profilepreview__banner" id="ppBanner"><span class="profilepreview__bannerempty">No banner yet</span></div>
+              <div class="profilepreview__body">
+                <div class="avatar profilepreview__avatar" id="ppAvatar" data-initials="?"></div>
+                <div class="profilepreview__ident">
+                  <span class="profilepreview__name" id="ppName">&mdash;</span>
+                  <span class="profilepreview__handle" id="ppHandle">@&mdash;</span>
+                  <div class="profilepreview__badge" id="ppBadge" hidden></div>
+                </div>
+                <div class="profilepreview__meta">
+                  <span class="profilepreview__chip" id="ppJoined">Member since &mdash;</span>
+                  <span class="profilepreview__chip profilepreview__chip--mono" id="ppUid">ID &mdash;</span>
+                  <span class="profilepreview__chip profilepreview__chip--live" id="ppStatus">&#9679; Online</span>
+                </div>
+              </div>
+              <p class="profilepreview__bio" id="ppBio">No bio yet &mdash; add a line about yourself.</p>
+              <div class="profilepreview__meter">
+                <span class="profilepreview__meter-k">Profile completeness</span>
+                <span class="profilepreview__meter-track"><i id="ppMeterFill"></i></span>
+                <b class="profilepreview__meter-v" id="ppMeterVal">0%</b>
+              </div>
+              <p class="profilepreview__note">This is exactly what others see when they open your mini profile.</p>
+            </div>
             <div class="label-row">
               <label>Profile banner <span class="opt">optional</span></label>
               <span class="label-meta" id="bannerState">None</span>
@@ -957,14 +984,60 @@
     </div>
 
     <div class="admin__body" id="adminBody" hidden>
-      <nav class="admin__tabs" id="adminTabs">
-        <button type="button" class="admin__tab is-active" data-admin-tab="users">Users</button>
-        <button type="button" class="admin__tab" data-admin-tab="messages">Messages</button>
-        <button type="button" class="admin__tab" data-admin-tab="content">Content</button>
-        <button type="button" class="admin__tab" data-admin-tab="badges">Badges</button>
-        <button type="button" class="admin__tab" data-admin-tab="admins">Admins</button>
-        <button type="button" class="admin__tab" data-admin-tab="settings">Settings</button>
-        <button type="button" class="admin__tab" data-admin-tab="audit">Audit</button>
+      <div class="admin__overview" id="adminOverview" aria-label="Console overview">
+        <div class="admin__stat">
+          <span class="admin__stat-ico" aria-hidden="true">&#9673;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Members</span><b class="admin__stat-v" id="adminStatUsers">&mdash;</b></span>
+        </div>
+        <div class="admin__stat">
+          <span class="admin__stat-ico" aria-hidden="true">&#9993;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Messages</span><b class="admin__stat-v" id="adminStatMessages">&mdash;</b></span>
+        </div>
+        <div class="admin__stat">
+          <span class="admin__stat-ico" aria-hidden="true">&#9638;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Content</span><b class="admin__stat-v" id="adminStatContent">&mdash;</b></span>
+        </div>
+        <div class="admin__stat">
+          <span class="admin__stat-ico" aria-hidden="true">&#10022;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Badges</span><b class="admin__stat-v" id="adminStatBadges">&mdash;</b></span>
+        </div>
+      </div>
+      <div class="admin__main">
+      <nav class="admin__tabs" id="adminTabs" aria-label="Admin sections">
+        <span class="admin__tabs-label">Console</span>
+        <button type="button" class="admin__tab is-active" data-admin-tab="users">
+          <span class="admin__tab-ico" aria-hidden="true">&#9673;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Users</span><span class="admin__tab-desc">Members, bans &amp; roles</span></span>
+          <span class="admin__tab-count" data-admin-count="users">0</span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="messages">
+          <span class="admin__tab-ico" aria-hidden="true">&#9993;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Messages</span><span class="admin__tab-desc">Moderate the chatroom</span></span>
+          <span class="admin__tab-count" data-admin-count="messages">0</span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="content">
+          <span class="admin__tab-ico" aria-hidden="true">&#9638;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Content</span><span class="admin__tab-desc">Images, GIFs &amp; video</span></span>
+          <span class="admin__tab-count" data-admin-count="content">0</span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="badges">
+          <span class="admin__tab-ico" aria-hidden="true">&#10022;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Badges</span><span class="admin__tab-desc">Design &amp; hand out marks</span></span>
+          <span class="admin__tab-count" data-admin-count="badges">0</span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="admins">
+          <span class="admin__tab-ico" aria-hidden="true">&#9878;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Admins</span><span class="admin__tab-desc">Whitelisted access</span></span>
+          <span class="admin__tab-count" data-admin-count="admins">0</span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="settings">
+          <span class="admin__tab-ico" aria-hidden="true">&#9881;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Settings</span><span class="admin__tab-desc">Locks, slowmode &amp; limits</span></span>
+        </button>
+        <button type="button" class="admin__tab" data-admin-tab="audit">
+          <span class="admin__tab-ico" aria-hidden="true">&#8801;</span>
+          <span class="admin__tab-body"><span class="admin__tab-name">Audit</span><span class="admin__tab-desc">Every admin action</span></span>
+        </button>
       </nav>
       <div class="admin__panes">
         <section class="admin__pane is-active" data-admin-pane="users"><div id="adminUsers"></div></section>
@@ -973,14 +1046,33 @@
         <section class="admin__pane" data-admin-pane="badges">
           <div class="admin__badgeform">
             <div class="admin__badgepreview">
-              <div class="badge badge--preview" id="adminBadgePreview" data-empty="true">
-                <span class="badge__icon" id="adminBadgePreviewIcon">?</span>
-                <span class="badge__tip">Badge name</span>
+              <div class="admin__badgepreview-stage">
+                <div class="badge badge--preview" id="adminBadgePreview" data-empty="true">
+                  <span class="badge__icon" id="adminBadgePreviewIcon">?</span>
+                  <span class="badge__tip">Badge name</span>
+                </div>
+                <span class="admin__badgepreview-label">Live preview</span>
               </div>
               <div class="admin__badgepreview-text">
-                <strong>Badge mark</strong>
-                <span>Upload an image or pick an icon first. It is what members see under their @handle.</span>
+                <span class="admin__badgepreview-eyebrow">Badge mark</span>
+                <strong>Design the mark members wear</strong>
+                <span>Upload an image or pick a preset icon. The mark shows on the profile and mini profile, directly under the @handle &mdash; never in the chatroom or DMs.</span>
+                <div class="admin__badgepreview-chips">
+                  <span class="admin__badgepreview-chip" id="adminBadgePreviewName">No name yet</span>
+                  <span class="admin__badgepreview-chip admin__badgepreview-chip--soft">Profile only</span>
+                </div>
               </div>
+            </div>
+            <div class="admin__badgepresets" id="adminBadgePresets">
+              <span class="admin__badgepresets-label">Quick icons</span>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#9733;" aria-label="Star">&#9733;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#10022;" aria-label="Spark">&#10022;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#9819;" aria-label="Crown">&#9819;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#9889;" aria-label="Bolt">&#9889;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#128274;" aria-label="Lock">&#128274;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#128293;" aria-label="Flame">&#128293;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#9679;" aria-label="Dot">&#9679;</button>
+              <button type="button" class="admin__badgepreset" data-badge-icon="&#10003;" aria-label="Check">&#10003;</button>
             </div>
             <div class="admin__badgegrid">
               <label class="admin__field"><span>Badge image</span><input id="adminBadgeFile" type="file" accept="image/*" /></label>
@@ -988,6 +1080,7 @@
               <label class="admin__field"><span>Badge name (shown on hover)</span><input id="adminBadgeName" maxlength="24" placeholder="Founder" /></label>
               <label class="admin__field"><span>Member</span><select id="adminBadgeTarget"></select></label>
             </div>
+            <p class="admin__badgehint">An image wins over an icon. Keep it square and simple &mdash; it is rendered at 20&ndash;34&nbsp;px on cards.</p>
             <div class="admin__badgeform-actions">
               <button type="button" class="btn btn--quiet btn--sm" id="adminBadgeClearMark">Clear mark</button>
               <button type="button" class="btn btn--solid btn--sm" id="adminBadgeGive">Give badge</button>
@@ -998,6 +1091,7 @@
         <section class="admin__pane" data-admin-pane="admins"><div id="adminAdmins"></div></section>
         <section class="admin__pane" data-admin-pane="settings"><div id="adminSettings"></div></section>
         <section class="admin__pane" data-admin-pane="audit"><div id="adminAudit"></div></section>
+      </div>
       </div>
     </div>
   </div>
@@ -1070,10 +1164,12 @@
     <div class="profilecard__top">
       <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
       <div class="profilecard__ident">
-        <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
-        <p class="profilecard__display" id="pcDisplay"></p>
+        <div class="profilecard__names">
+          <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
+          <p class="profilecard__display" id="pcDisplay"></p>
+        </div>
+        <div class="profilecard__badge" id="pcBadge" hidden></div>
       </div>
-      <div class="profilecard__badge" id="pcBadge" hidden></div>
     </div>
     <p class="profilecard__bio" id="pcBio"></p>
     <div class="profilecard__stats">
@@ -1272,6 +1368,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.11.0"></script>
+<script src="app.js?v=7.12.0"></script>
 </body>
 </html>

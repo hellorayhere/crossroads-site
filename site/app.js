@@ -9,6 +9,7 @@
   const LS_SESSION = 'crossroads.session';
   const LS_TOKEN = 'crossroads.token';
   const LS_PREFS = 'crossroads.prefs';
+  const LS_TAB = 'crossroads.tab';
   const TOMBSTONE_MS = 2 * 60 * 1000;
 
   const $ = (id) => document.getElementById(id);
@@ -72,6 +73,7 @@
   let draftBanner = '';
   let draftBannerFrame = { zoom: 100, x: 50, y: 50 };
   let currentTab = 'chatroom';
+  let tabRestored = false;
   let nameTimer = null;
   let settingsNameTimer = null;
   let settingsNameOk = true;
@@ -94,7 +96,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.11.0';
+  const BUILD_VERSION = '7.12.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -498,6 +500,15 @@
         renderWebhooks();
         renderDms();
         renderContent();
+        if (!tabRestored) {
+          tabRestored = true;
+          try {
+            const savedTab = localStorage.getItem(LS_TAB);
+            if (savedTab && TAB_BRAND[savedTab] && savedTab !== currentTab) activate(savedTab);
+          } catch (_) {
+            /* ignore */
+          }
+        }
         applyComposerLimits();
         hideBoot();
         break;
@@ -1106,6 +1117,13 @@
 
   function activate(name) {
     currentTab = name;
+    /* Remember the panel so a refresh, a new tab or a return visit lands on
+     * the same place instead of always snapping back to the chatroom. */
+    try {
+      if (TAB_BRAND[name]) localStorage.setItem(LS_TAB, name);
+    } catch (_) {
+      /* storage can be unavailable in private mode; the tab still works */
+    }
     setTabBrand(name);
     tabs.forEach((tab) => {
       const on = tab.dataset.tab === name;
@@ -1441,13 +1459,11 @@
 
       quote.addEventListener('click', () => jumpToMessage(m.reply.id));
       body.append(head);
-      const badge = buildBadge(m.uid);
-      if (badge) body.appendChild(badge);
+      /* Badge marks live on the profile and mini profile only — the message
+       * line stays clean so a busy thread never turns into a row of chips. */
       body.append(quote, text);
     } else {
       body.append(head);
-      const badge = buildBadge(m.uid);
-      if (badge) body.appendChild(badge);
       body.append(text);
     }
 
@@ -3446,6 +3462,56 @@
     $('sessionSince').textContent = state.createdAt ? dateOf(state.createdAt) : '—';
     $('profileSaved').textContent = 'Saved';
     setFormMsg('pwMsg', '');
+    updateProfilePreview();
+  }
+
+  /* Live mirror of the mini profile: every field, picture and frame the member
+     edits is reflected here before they save, so the card never surprises them. */
+  function updateProfilePreview() {
+    const nameEl = $('ppName');
+    if (!nameEl) return;
+    const uname = (settingsName.value || state.username || '').trim();
+    const display = (settingsDisplay.value || '').trim();
+    nameEl.textContent = display || uname || '\u2014';
+    $('ppHandle').textContent = '@' + (uname || '\u2014');
+
+    paintAvatar($('ppAvatar'), draftAvatar, display || uname || '?', draftFrame);
+
+    const banner = $('ppBanner');
+    if (draftBanner) {
+      banner.classList.add('has-img');
+      banner.style.backgroundImage = `url("${draftBanner}")`;
+      banner.style.backgroundPosition = `${draftBannerFrame.x}% ${draftBannerFrame.y}%`;
+      banner.style.backgroundSize = 'cover';
+      banner.textContent = '';
+    } else {
+      banner.classList.remove('has-img');
+      banner.style.backgroundImage = '';
+      banner.textContent = 'No banner yet';
+    }
+
+    const bio = (settingsBio.value || '').trim();
+    const bioEl = $('ppBio');
+    if (bio) linkifyInto(bioEl, bio);
+    else bioEl.textContent = 'No bio yet \u2014 add a line about yourself.';
+
+    $('ppJoined').textContent = state.createdAt ? 'Member since ' + dateOf(state.createdAt) : 'Member since \u2014';
+    $('ppUid').textContent = state.uid ? 'ID ' + state.uid.toUpperCase() : 'ID \u2014';
+
+    const badgeSlot = $('ppBadge');
+    if (badgeSlot) {
+      badgeSlot.textContent = '';
+      const badgeEl = buildBadge(state.uid);
+      badgeSlot.hidden = !badgeEl;
+      if (badgeEl) badgeSlot.appendChild(badgeEl);
+    }
+
+    /* Completeness is a small nudge, not a score: picture, banner, display
+       name and bio each carry a quarter. */
+    const filled = [Boolean(draftAvatar), Boolean(draftBanner), Boolean(display), Boolean(bio)].filter(Boolean).length;
+    const pct = Math.round((filled / 4) * 100);
+    if ($('ppMeterFill')) $('ppMeterFill').style.width = pct + '%';
+    if ($('ppMeterVal')) $('ppMeterVal').textContent = pct + '%';
   }
 
   function checkSettingsName() {
@@ -3487,17 +3553,20 @@
     checkSettingsName();
     paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
     $('profileSaved').textContent = 'Unsaved';
+    updateProfilePreview();
   });
 
   settingsDisplay.addEventListener('input', () => {
     $('settingsDisplayCount').textContent = `${settingsDisplay.value.length} / 10`;
     paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
     $('profileSaved').textContent = 'Unsaved';
+    updateProfilePreview();
   });
 
   settingsBio.addEventListener('input', () => {
     $('settingsBioCount').textContent = `${settingsBio.value.length} / 50`;
     $('profileSaved').textContent = 'Unsaved';
+    updateProfilePreview();
   });
 
   $('pickAvatar2').addEventListener('click', () => $('avatarFile2').click());
@@ -3518,6 +3587,7 @@
           draftFrame = frame;
           paintAvatar($('settingsAvatar'), draftAvatar, settingsDisplay.value || settingsName.value, draftFrame);
           $('profileSaved').textContent = 'Unsaved';
+          updateProfilePreview();
           toast('Profile picture ready — save to apply.');
         },
       });
@@ -3531,6 +3601,7 @@
     draftFrame = { zoom: 100, x: 50, y: 50 };
     paintAvatar($('settingsAvatar'), '', settingsDisplay.value || settingsName.value);
     $('profileSaved').textContent = 'Unsaved';
+    updateProfilePreview();
   });
 
   $('profileForm').addEventListener('submit', (event) => {
@@ -4751,6 +4822,7 @@
       $('adjustBanner').disabled = true;
       $('clearBanner').disabled = true;
     }
+    updateProfilePreview();
   }
 
   $('pickBanner').addEventListener('click', () => $('bannerFile').click());
@@ -5517,9 +5589,12 @@
       img.hidden = false;
       img.src = pendingContentMedia;
     }
-    $('contentPreviewName').textContent = pendingContentName || (pendingContentKind === 'video' ? 'clip.mp4' : 'animation.gif');
+    const kindLabel = pendingContentKind === 'video' ? 'Video' : pendingContentKind === 'gif' ? 'GIF' : 'Image';
+    $('contentPreviewName').textContent =
+      pendingContentName ||
+      (pendingContentKind === 'video' ? 'clip.mp4' : pendingContentKind === 'gif' ? 'animation.gif' : 'image.png');
     $('contentPreviewMeta').textContent =
-      (pendingContentKind === 'video' ? 'Video' : 'GIF') +
+      kindLabel +
       (pendingContentSize ? ' · ' + formatBytes(pendingContentSize) : '') +
       ' · ready to post';
   }
@@ -5534,7 +5609,7 @@
 
   function postContent() {
     if (!pendingContentMedia) {
-      toast('Attach a video or GIF first.', 'error');
+      toast('Attach an image, GIF or video first.', 'error');
       return;
     }
     if (
@@ -5565,11 +5640,16 @@
     btn.addEventListener('click', () => {
       hideAttachMenus();
       const kind = btn.dataset.attach;
-      const input = kind === 'gif' ? $('contentFileGif') : $('contentFileVideo');
+      const input =
+        kind === 'image'
+          ? $('contentFileImage')
+          : kind === 'gif'
+            ? $('contentFileGif')
+            : $('contentFileVideo');
       if (input) input.click();
     });
   });
-  ['contentFileGif', 'contentFileVideo'].forEach((id) => {
+  ['contentFileImage', 'contentFileGif', 'contentFileVideo'].forEach((id) => {
     const field = $(id);
     if (!field) return;
     field.addEventListener('change', async (event) => {
@@ -5580,6 +5660,10 @@
         if (file.type === 'image/gif') {
           if (file.size > MAX_UPLOAD_BYTES) throw new Error('That GIF is larger than 25 MB.');
           pendingContentMedia = await readDataUrl(file);
+          pendingContentKind = 'gif';
+        } else if (file.type.startsWith('image/')) {
+          if (file.size > MAX_UPLOAD_BYTES) throw new Error('That image is larger than 25 MB.');
+          pendingContentMedia = await prepareUpload(file, 1600, false, 1400 * 1024);
           pendingContentKind = 'image';
         } else if (file.type.startsWith('video/')) {
           if (file.size > MAX_FILE_BYTES) throw new Error('That video is larger than 250 MB.');
@@ -5588,7 +5672,7 @@
           pendingContentMedia = up.url;
           pendingContentKind = 'video';
         } else {
-          throw new Error('Content only accepts videos and GIFs.');
+          throw new Error('Content accepts images, GIFs and videos.');
         }
         pendingContentName = file.name;
         pendingContentSize = file.size;
@@ -5735,6 +5819,28 @@
     if ($('adminWho')) {
       $('adminWho').textContent = data.you && data.you.owner ? 'Owner console · @' + data.you.username : 'Admin console · @' + (data.you ? data.you.username : '');
     }
+
+    /* Overview strip + tab counters, so the console reads at a glance. */
+    const counts = {
+      users: (data.users || []).length,
+      messages: (data.messages || []).length,
+      content: (data.content || []).length,
+      badges: Object.keys(data.badges || {}).length,
+      admins: (data.admins || []).length,
+    };
+    const statMap = {
+      adminStatUsers: counts.users,
+      adminStatMessages: counts.messages,
+      adminStatContent: counts.content,
+      adminStatBadges: counts.badges,
+    };
+    Object.keys(statMap).forEach((id) => {
+      if ($(id)) $(id).textContent = String(statMap[id]);
+    });
+    document.querySelectorAll('[data-admin-count]').forEach((node) => {
+      const key = node.dataset.adminCount;
+      node.textContent = counts[key] == null ? '' : String(counts[key]);
+    });
 
     /* users */
     const users = $('adminUsers');
@@ -6022,6 +6128,9 @@
     tip.textContent = ($('adminBadgeName').value || '').trim() || 'Badge name';
     box.appendChild(tip);
     box.dataset.empty = image || icon ? 'false' : 'true';
+    if ($('adminBadgePreviewName')) {
+      $('adminBadgePreviewName').textContent = ($('adminBadgeName').value || '').trim() || 'No name yet';
+    }
   }
 
   if ($('adminBadgeFile')) {
@@ -6040,6 +6149,19 @@
   }
   if ($('adminBadgeIcon')) $('adminBadgeIcon').addEventListener('input', syncBadgePreview);
   if ($('adminBadgeName')) $('adminBadgeName').addEventListener('input', syncBadgePreview);
+  document.querySelectorAll('#adminBadgePresets [data-badge-icon]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!$('adminBadgeIcon')) return;
+      $('adminBadgeIcon').value = btn.dataset.badgeIcon || '';
+      /* Picking an icon clears a previously uploaded image so the preview is
+       * honest about which mark will actually be used. */
+      adminState.badgeImage = '';
+      document.querySelectorAll('#adminBadgePresets .admin__badgepreset').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      syncBadgePreview();
+    });
+  });
   if ($('adminBadgeClearMark')) {
     $('adminBadgeClearMark').addEventListener('click', () => {
       adminState.badgeImage = '';

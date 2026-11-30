@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.11.0';
+const BUILD = '7.12.0';
 
 const LIMITS = {
   username: 15,
@@ -1884,7 +1884,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    /* ---- content posts (video / gif only, no text) ---- */
+    /* ---- content posts (image / gif / video, no text) ---- */
     if (msg.t === 'content') {
       if (state.settings.lockContent) {
         send(ws, { t: 'error', message: 'The content feed is locked by an admin.' });
@@ -1902,17 +1902,20 @@ wss.on('connection', (ws) => {
         media = source;
       }
       if (!media) {
-        send(ws, { t: 'error', message: 'Content posts need a video or GIF.' });
+        send(ws, { t: 'error', message: 'Content posts need an image, GIF or video.' });
         return;
       }
       const kind = msg.mediaKind === 'video' ? 'video' : 'image';
-      /* The GIF test has to run against the original payload: ingest() rewrites
-       * data URLs into `blob:` references, so the mime prefix is gone by now. */
-      const isGif =
-        kind === 'image' &&
-        (/^data:image\/gif/i.test(source) || /\.gif($|\?)/i.test(source) || /\.gif($|\?)/i.test(media));
-      if (kind !== 'video' && !isGif) {
-        send(ws, { t: 'error', message: 'Only videos and GIFs can be posted to Content.' });
+      /* Images, GIFs and videos are all allowed. The stored kind stays
+       * `image` or `video` so older clients keep rendering the card the same
+       * way; the mime check only guards against a non-media payload. */
+      const looksMedia =
+        kind === 'video' ||
+        /^data:image\//i.test(source) ||
+        /\.(gif|png|jpe?g|webp|avif)($|\?)/i.test(source) ||
+        /\.(gif|png|jpe?g|webp|avif)($|\?)/i.test(media);
+      if (!looksMedia) {
+        send(ws, { t: 'error', message: 'Only images, GIFs and videos can be posted to Content.' });
         return;
       }
       const entry = {
