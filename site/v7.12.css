@@ -1170,3 +1170,21 @@
     0 0 0 1px rgba(255, 255, 255, 0.16),
     0 24px 60px rgba(0, 0, 0, 0.62);
 }
+
+/* ─────────────────── 13. Member ID reads like Member since ──────────────────
+   The ID used to carry the `--mono` modifier: a different face at a smaller
+   size, which made it look like a field from another card. It now uses the same
+   value style as the date beside it and is only dimmed, so it stays readable
+   without competing with the label. */
+
+#profileCard #pcUid,
+#pcUid {
+  color: var(--pc-ink-dim, var(--text-3)) !important;
+  opacity: 0.84;
+}
+
+/* On a coloured card the ink is forced white; keep the ID a step quieter. */
+#profileCard .profilecard__card.has-accent #pcUid,
+.profilecard__card.has-accent #pcUid {
+  color: rgba(255, 255, 255, 0.62) !important;
+}

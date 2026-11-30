@@ -96,7 +96,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.18.0';
+  const BUILD_VERSION = '7.19.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -4370,8 +4370,6 @@
     $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
     $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
 
-    $('pcCopy').textContent = username ? 'Copy @' + username : 'Copy handle';
-
     /* The member's colour fills the whole card. Text, chips and buttons each
        get a contrast-safe surface so the colour never runs behind a label. */
     const card = document.querySelector('.profilecard__card');
@@ -4513,16 +4511,6 @@
       openDm(uidValue);
     });
   }
-
-  $('pcCopy').addEventListener('click', async () => {
-    const handle = $('pcHandle').textContent || '';
-    try {
-      await navigator.clipboard.writeText(handle);
-      toast('Copied ' + handle);
-    } catch (_) {
-      toast('Could not copy the handle.', 'error');
-    }
-  });
 
   /* ── profile card: friends + block ── */
 
