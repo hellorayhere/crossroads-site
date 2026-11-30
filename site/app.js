@@ -97,7 +97,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.20.0';
+  const BUILD_VERSION = '7.21.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -1619,6 +1619,7 @@
         img.alt = 'Attachment from ' + m.name;
         img.loading = 'lazy';
         img.addEventListener('click', () => openLightbox(m.media));
+        attachMediaMenu(img, m.media, m.fileName || mediaFileName(m.media, 'image.png'), { image: true });
         body.appendChild(img);
       }
     }
@@ -1640,7 +1641,13 @@
       );
       if (m.uid === state.uid) actions.append(
         actionButton('edit', 'Edit message', '<path d="M9.5 2.5l4 4L5 15H1v-4z"/>', () => startEdit(row, m)),
-        actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', async () => {
+        actionButton('delete', 'Delete message', '<path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10"/>', async (event) => {
+          /* Shift-click is the shortcut: no confirmation, straight to delete.
+             A plain click still asks, because deleting is one-way. */
+          if (event && event.shiftKey) {
+            send({ t: 'del', id: m.id });
+            return;
+          }
           const ok = await confirmDialog({
             title: 'Delete this message?',
             text: 'Everyone will see a deletion notice for two minutes, then the message disappears entirely.',
@@ -1660,7 +1667,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'msg__action' + (kind === 'delete' ? ' msg__action--danger' : '');
-    btn.title = label;
+    btn.title = kind === 'delete' ? label + ' \u2014 hold Shift to skip the prompt' : label;
     btn.setAttribute('aria-label', label);
     btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
     btn.addEventListener('click', onClick);
@@ -2586,6 +2593,7 @@
           img.alt = 'Attachment';
           img.loading = 'lazy';
           img.addEventListener('click', () => openLightbox(m.media));
+          attachMediaMenu(img, m.media, m.fileName || mediaFileName(m.media, 'image.png'), { image: true });
           body.appendChild(img);
         }
       }
@@ -2843,6 +2851,8 @@
     dl.addEventListener('click', () => downloadAttachment(m.media, m.fileName || 'video.mp4'));
     bar.append(time, dl);
     wrap.append(video, play, bar);
+    attachMediaMenu(video, m.media, m.fileName || mediaFileName(m.media, 'video.mp4'));
+    attachMediaMenu(wrap, m.media, m.fileName || mediaFileName(m.media, 'video.mp4'));
 
     video.addEventListener('loadedmetadata', () => {
       time.textContent = formatDuration(video.duration);
@@ -3072,6 +3082,37 @@
     const top = Math.min(y, window.innerHeight - rect.height - 8);
     menu.style.left = Math.max(8, left) + 'px';
     menu.style.top = Math.max(8, top) + 'px';
+  }
+
+  /* Right-clicking a picture, GIF or video offers to save it. The console
+     swallows the native context menu everywhere, so media gets its own. */
+  function attachMediaMenu(el, url, name, opts) {
+    if (!el || !url) return;
+    const options = opts || {};
+    el.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const items = [];
+      if (options.image) {
+        items.push({ label: 'Open full size', action: () => openLightbox(url) });
+      }
+      items.push({
+        label: 'Download',
+        action: () => downloadAttachment(url, name || options.fallbackName || 'attachment'),
+      });
+      showCtxMenu(event.clientX, event.clientY, items);
+    });
+  }
+
+  function mediaFileName(url, fallback) {
+    try {
+      const clean = String(url).split('?')[0].split('#')[0];
+      const last = clean.substring(clean.lastIndexOf('/') + 1);
+      if (last && /\.[a-z0-9]{2,5}$/i.test(last)) return last;
+    } catch (_) {
+      /* fall through */
+    }
+    return fallback;
   }
 
   function openDmContextMenu(uidValue, x, y) {
@@ -5774,12 +5815,15 @@
       video.playsInline = true;
       video.preload = 'metadata';
       media.appendChild(video);
+      attachMediaMenu(video, entry.media, entry.fileName || mediaFileName(entry.media, 'video.mp4'));
+      attachMediaMenu(media, entry.media, entry.fileName || mediaFileName(entry.media, 'video.mp4'));
     } else {
       const img = document.createElement('img');
       img.src = entry.media;
       img.alt = 'Content from ' + (entry.name || 'member');
       img.loading = 'lazy';
       img.addEventListener('click', () => openLightbox(entry.media));
+      attachMediaMenu(img, entry.media, entry.fileName || mediaFileName(entry.media, 'image.png'), { image: true });
       media.appendChild(img);
     }
 
