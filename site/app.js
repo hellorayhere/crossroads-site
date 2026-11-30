@@ -256,15 +256,81 @@
     };
   }
 
+  /* ───────────────────────── animated avatars ─────────────────────────
+     An animated GIF avatar should only move while that member's profile is
+     open. Everywhere else (chat rows, member list, DMs, the top bar) we paint
+     the first frame as a still image. The first frame is extracted once per
+     URL and cached, so scrolling a busy room never re-decodes a GIF. */
+
+  const TRANSPARENT_PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const AVATAR_META_CACHE = new Map();
+  const AVATAR_META_PENDING = new Map();
+
+  function firstFrameDataUrl(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width || 1;
+          const h = img.naturalHeight || img.height || 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  function avatarMeta(url) {
+    if (AVATAR_META_CACHE.has(url)) return Promise.resolve(AVATAR_META_CACHE.get(url));
+    if (AVATAR_META_PENDING.has(url)) return AVATAR_META_PENDING.get(url);
+    const job = (async () => {
+      let gif = false;
+      if (/^data:image\/gif/i.test(url)) gif = true;
+      else if (/^data:/i.test(url)) gif = false;
+      else {
+        try {
+          const res = await fetch(url, { method: 'HEAD', cache: 'force-cache' });
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          gif = ct.indexOf('gif') !== -1;
+        } catch (_) {
+          gif = false;
+        }
+      }
+      const meta = { gif, staticSrc: gif ? '' : url };
+      if (gif) {
+        try {
+          meta.staticSrc = await firstFrameDataUrl(url);
+        } catch (_) {
+          meta.staticSrc = url;
+        }
+      }
+      AVATAR_META_CACHE.set(url, meta);
+      AVATAR_META_PENDING.delete(url);
+      return meta;
+    })();
+    AVATAR_META_PENDING.set(url, job);
+    return job;
+  }
+
   /* Avatars render through an <img> child so zoom + pan survive GIF animation
-     (a canvas pass would flatten the frames). */
-  function paintAvatar(el, avatar, name, frame) {
+     (a canvas pass would flatten the frames). `options.animate` is only set by
+     the open profile card, which is the one place a GIF is allowed to play. */
+  function paintAvatar(el, avatar, name, frame, options) {
     if (!el) return;
     const f = frameOf(frame);
+    const animate = Boolean(options && options.animate);
     if (avatar) {
       let img = el.querySelector('img.avatar__img');
       if (!img) {
-        el.textContent = '';
         img = document.createElement('img');
         img.className = 'avatar__img';
         img.alt = '';
@@ -272,7 +338,30 @@
         img.draggable = false;
         el.appendChild(img);
       }
-      if (img.getAttribute('src') !== avatar) img.setAttribute('src', avatar);
+      img.dataset.avatarUrl = avatar;
+      const applySrc = (src) => {
+        if (!src) return;
+        if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+      };
+      if (animate) {
+        applySrc(avatar);
+      } else {
+        const cached = AVATAR_META_CACHE.get(avatar);
+        if (cached) {
+          applySrc(cached.staticSrc || avatar);
+        } else if (/^data:/i.test(avatar) && !/^data:image\/gif/i.test(avatar)) {
+          applySrc(avatar);
+        } else {
+          /* Unknown (usually a /blob/ URL): keep the initials visible until we
+             know whether it is a GIF, then swap in the still first frame. */
+          applySrc(TRANSPARENT_PX);
+          avatarMeta(avatar).then((meta) => {
+            if (img.isConnected && img.dataset.avatarUrl === avatar) {
+              applySrc(meta.staticSrc || avatar);
+            }
+          });
+        }
+      }
       img.style.objectPosition = `${f.x}% ${f.y}%`;
       img.style.transform = `scale(${f.zoom / 100})`;
       el.style.backgroundImage = '';
@@ -1913,7 +2002,7 @@
       qLabel.appendChild(qName);
       const qText = document.createElement('span');
       qText.className = 'msg__reply-text';
-      qText.textContent = m.reply.text || (m.reply.mediaKind === 'file' ? m.reply.fileName || 'File attachment' : 'Message');
+      qText.textContent = stripMarkdown(m.reply.text) || (m.reply.mediaKind === 'file' ? m.reply.fileName || 'File attachment' : 'Message');
       qBody.append(qLabel, qText);
 
       quote.append(rail, qAv, qBody);
@@ -2298,7 +2387,7 @@
       fileSize: m.fileSize || 0,
     };
     $('replyName').textContent = m.name;
-    $('replyText').textContent = replyTarget.text || 'Message';
+    $('replyText').textContent = stripMarkdown(replyTarget.text) || 'Message';
     const av = $('replyAvatar');
     if (av) paintAvatar(av, m.avatar, m.name || '?', { zoom: m.avatarZoom, x: m.avatarX, y: m.avatarY });
     paintReplyThumb($('replyThumb'), replyTarget.media, replyTarget.mediaKind, replyTarget.fileName);
@@ -2579,7 +2668,7 @@
   function dmPreview(m) {
     if (!m) return 'No messages yet';
     if (m.deleted) return 'Message deleted';
-    const text = (m.text || '').trim();
+    const text = stripMarkdown((m.text || '').trim()).replace(/\s+/g, ' ').trim();
     if (text) return text;
     if (m.media) return m.mediaKind === 'video' ? 'Video attachment' : 'Image attachment';
     return 'No messages yet';
@@ -2829,7 +2918,7 @@
   }
 
   function dmMessageLabel(m) {
-    if ((m.text || '').trim()) return m.text;
+    if ((m.text || '').trim()) return stripMarkdown(m.text);
     if (m.mediaKind === 'file') return 'File attachment';
     if (m.mediaKind === 'video') return 'Video attachment';
     if (m.media) return 'Image attachment';
@@ -2974,7 +3063,7 @@
     who.textContent = reply.name || reply.username || 'Member';
     const line = document.createElement('span');
     line.className = 'dm__quote-line';
-    line.textContent = (reply.text || dmMessageLabel(reply) || '').slice(0, 160);
+    line.textContent = (stripMarkdown(reply.text) || dmMessageLabel(reply) || '').slice(0, 160);
     text.append(who, line);
     quote.append(bar, text);
     quote.title = 'Jump to the quoted message';
@@ -3588,7 +3677,7 @@
       if (u.bio) {
         const bio = document.createElement('span');
         bio.className = 'dmpicker__item-bio';
-        bio.textContent = u.bio;
+        bio.textContent = stripMarkdown(u.bio);
         body.appendChild(bio);
       }
 
@@ -4098,7 +4187,7 @@
 
       const body = document.createElement('div');
       body.className = 'dox__body';
-      body.textContent = d.body;
+      renderMarkdown(body, d.body);
 
       const likes = doxLikes(d);
       const dislikes = doxDislikes(d);
@@ -4717,35 +4806,105 @@
       .catch(() => toast('Could not load that profile.', 'error'));
   }
 
-  /* Rich text: links become blue anchors, @handles become clickable pings.
-     Built entirely with DOM nodes so message text can never inject markup. */
-  function appendRichText(target, value) {
+  /* ───────────────────────── markdown ─────────────────────────
+     Messages, bios, captions and doxes accept lightweight markdown.
+     Everything is built from DOM nodes (never innerHTML) so a message
+     can never inject markup. Supported: **bold**, *italic*, ***both***,
+     __bold__, _italic_, ~~strike~~, `code`, fenced code, > quote,
+     # headings, - / 1. lists, --- rules, [text](url), bare URLs and
+     @mentions. */
+
+  const MD_BLOCK_START = /^\s*(#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|```|-{3,}\s*$|\*{3,}\s*$|_{3,}\s*$)/;
+  const MD_INLINE_RE = /(\*\*\*[\s\S]+?\*\*\*|(?<![\w])___[\s\S]+?___(?![\w])|\*\*[\s\S]+?\*\*|(?<![\w])__[\s\S]+?__(?![\w])|~~[\s\S]+?~~|`[^`\n]+`|\[[^\]]*\]\([^)\s]+\)|\*[^*\n]+?\*|(?<![\w])_[^_\n]+?_(?![\w])|(?:https?:\/\/|www\.)[^\s<>"']+|@[a-zA-Z0-9_.-]{2,32})/g;
+
+  function mdSafeHref(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    if (/^(https?:\/\/|mailto:)/i.test(value)) return value;
+    if (/^www\./i.test(value)) return 'https://' + value;
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?$/i.test(value)) return 'https://' + value;
+    return '';
+  }
+
+  function appendInlineMd(target, value) {
     const text = String(value == null ? '' : value);
-    if (!text) return;
     let i = 0;
     while (i < text.length) {
-      URL_RE.lastIndex = i;
-      MENTION_RE.lastIndex = i;
-      const urlM = URL_RE.exec(text);
-      const menM = MENTION_RE.exec(text);
-      let next = null;
-      let kind = '';
-      if (urlM && (!menM || urlM.index <= menM.index)) {
-        next = urlM;
-        kind = 'url';
-      } else if (menM) {
-        next = menM;
-        kind = 'mention';
-      }
-      if (!next) {
+      MD_INLINE_RE.lastIndex = i;
+      const m = MD_INLINE_RE.exec(text);
+      if (!m) {
         target.appendChild(document.createTextNode(text.slice(i)));
         break;
       }
-      if (next.index > i) {
-        target.appendChild(document.createTextNode(text.slice(i, next.index)));
-      }
-      if (kind === 'url') {
-        const [url, tail] = trimUrl(next[0]);
+      if (m.index > i) target.appendChild(document.createTextNode(text.slice(i, m.index)));
+      const tok = m[0];
+      if (/^\*\*\*/.test(tok) && tok.length > 6) {
+        const strong = document.createElement('strong');
+        const em = document.createElement('em');
+        appendInlineMd(em, tok.slice(3, -3));
+        strong.appendChild(em);
+        target.appendChild(strong);
+      } else if (/^___/.test(tok) && tok.length > 6) {
+        const strong = document.createElement('strong');
+        const em = document.createElement('em');
+        appendInlineMd(em, tok.slice(3, -3));
+        strong.appendChild(em);
+        target.appendChild(strong);
+      } else if (/^\*\*/.test(tok) && tok.length > 4) {
+        const strong = document.createElement('strong');
+        appendInlineMd(strong, tok.slice(2, -2));
+        target.appendChild(strong);
+      } else if (/^__/.test(tok) && tok.length > 4) {
+        const strong = document.createElement('strong');
+        appendInlineMd(strong, tok.slice(2, -2));
+        target.appendChild(strong);
+      } else if (/^~~/.test(tok) && tok.length > 4) {
+        const del = document.createElement('del');
+        del.className = 'md-del';
+        appendInlineMd(del, tok.slice(2, -2));
+        target.appendChild(del);
+      } else if (/^`/.test(tok)) {
+        const code = document.createElement('code');
+        code.className = 'md-code';
+        code.textContent = tok.slice(1, -1);
+        target.appendChild(code);
+      } else if (/^\[/.test(tok)) {
+        const link = tok.match(/^\[([^\]]*)\]\(([^)]+)\)$/);
+        if (link) {
+          const href = mdSafeHref(link[2]);
+          if (href) {
+            const a = document.createElement('a');
+            a.className = 'msg__link md-link';
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer nofollow';
+            appendInlineMd(a, link[1] || href);
+            target.appendChild(a);
+          } else {
+            target.appendChild(document.createTextNode(tok));
+          }
+        } else {
+          target.appendChild(document.createTextNode(tok));
+        }
+      } else if (/^\*/.test(tok) && tok.length > 2) {
+        const em = document.createElement('em');
+        appendInlineMd(em, tok.slice(1, -1));
+        target.appendChild(em);
+      } else if (/^_/.test(tok) && tok.length > 2) {
+        const em = document.createElement('em');
+        appendInlineMd(em, tok.slice(1, -1));
+        target.appendChild(em);
+      } else if (/^@/.test(tok)) {
+        const handle = tok.slice(1);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'msg__mention';
+        btn.textContent = '@' + handle;
+        btn.title = 'View @' + handle + "'s profile";
+        btn.addEventListener('click', () => openMentionProfile(handle));
+        target.appendChild(btn);
+      } else {
+        const [url, tail] = trimUrl(tok);
         if (url) {
           const a = document.createElement('a');
           a.className = 'msg__link';
@@ -4756,21 +4915,134 @@
           target.appendChild(a);
           if (tail) target.appendChild(document.createTextNode(tail));
         } else {
-          target.appendChild(document.createTextNode(next[0]));
+          target.appendChild(document.createTextNode(tok));
         }
-        i = next.index + next[0].length;
-      } else {
-        const handle = next[1];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'msg__mention';
-        btn.textContent = '@' + handle;
-        btn.title = 'View @' + handle + "'s profile";
-        btn.addEventListener('click', () => openMentionProfile(handle));
-        target.appendChild(btn);
-        i = next.index + next[0].length;
       }
+      i = m.index + tok.length;
     }
+  }
+
+  function renderMarkdown(target, value) {
+    const raw = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+    target.textContent = '';
+    if (!raw) return;
+    if (!/\n/.test(raw) && !MD_BLOCK_START.test(raw)) {
+      appendInlineMd(target, raw);
+      return;
+    }
+    const lines = raw.split('\n');
+    const frag = document.createDocumentFragment();
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i += 1; continue; }
+      if (/^\s*```/.test(line)) {
+        const codeLines = [];
+        i += 1;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) { codeLines.push(lines[i]); i += 1; }
+        if (i < lines.length) i += 1;
+        const pre = document.createElement('pre');
+        pre.className = 'md-pre';
+        const code = document.createElement('code');
+        code.textContent = codeLines.join('\n');
+        pre.appendChild(code);
+        frag.appendChild(pre);
+        continue;
+      }
+      const heading = line.match(/^\s*(#{1,6})\s+(.*)$/);
+      if (heading) {
+        const el = document.createElement('div');
+        el.className = 'md-h md-h' + heading[1].length;
+        appendInlineMd(el, heading[2]);
+        frag.appendChild(el);
+        i += 1;
+        continue;
+      }
+      if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+        const hr = document.createElement('hr');
+        hr.className = 'md-hr';
+        frag.appendChild(hr);
+        i += 1;
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        const quote = document.createElement('blockquote');
+        quote.className = 'md-quote';
+        const parts = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          parts.push(lines[i].replace(/^\s*>\s?/, ''));
+          i += 1;
+        }
+        parts.forEach((part, idx) => {
+          if (idx) quote.appendChild(document.createElement('br'));
+          appendInlineMd(quote, part);
+        });
+        frag.appendChild(quote);
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const ul = document.createElement('ul');
+        ul.className = 'md-ul';
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.className = 'md-li';
+          appendInlineMd(li, lines[i].replace(/^\s*[-*+]\s+/, ''));
+          ul.appendChild(li);
+          i += 1;
+        }
+        frag.appendChild(ul);
+        continue;
+      }
+      if (/^\s*\d+[.)]\s+/.test(line)) {
+        const ol = document.createElement('ol');
+        ol.className = 'md-ol';
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.className = 'md-li';
+          appendInlineMd(li, lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+          ol.appendChild(li);
+          i += 1;
+        }
+        frag.appendChild(ol);
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !MD_BLOCK_START.test(lines[i])) {
+        para.push(lines[i]);
+        i += 1;
+      }
+      const p = document.createElement('div');
+      p.className = 'md-p';
+      para.forEach((part, idx) => {
+        if (idx) p.appendChild(document.createElement('br'));
+        appendInlineMd(p, part);
+      });
+      frag.appendChild(p);
+    }
+    target.appendChild(frag);
+  }
+
+  function stripMarkdown(value) {
+    return String(value == null ? '' : value)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/\*\*\*([^*]+)\*\*\*/g, '$1')
+      .replace(/___([^_]+)___/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/~~([^~]+)~~/g, '$1')
+      .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/_([^_\n]+)_/g, '$1')
+      .replace(/\[([^\]]*)\]\(([^)]+)\)/g, '$1')
+      .replace(/^\s*#{1,6}\s+/gm, '')
+      .replace(/^\s*>\s?/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '')
+      .replace(/^\s*\d+[.)]\s+/gm, '');
+  }
+
+  /* Rich text entry point: markdown + links + @mentions. */
+  function appendRichText(target, value) {
+    renderMarkdown(target, value);
   }
 
   function appendLinkified(target, value) {
@@ -4955,25 +5227,8 @@
   }
 
   function linkifyInto(el, text) {
-    el.textContent = '';
-    /* Match full URLs, www. hosts, and bare domains such as "example.com"
-       or "example.com/path" so a short bio link is still clickable. */
-    const re = /(https?:\/\/[^\s]+|www\.[^\s]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)/gi;
-    let last = 0;
-    let m;
-    while ((m = re.exec(text))) {
-      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
-      const raw = m[0].replace(/[.,;:!?)\]]+$/, '');
-      const a = document.createElement('a');
-      a.className = 'pc-link';
-      a.href = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
-      a.textContent = raw;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      el.appendChild(a);
-      last = m.index + raw.length;
-    }
-    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+    /* Bios accept the same markdown as messages, plus clickable links. */
+    renderMarkdown(el, text);
   }
 
   function renderProfileCard(merged) {
@@ -4981,10 +5236,20 @@
     const display = merged.displayName || (merged.name && merged.name !== username ? merged.name : '');
     const isSelf = Boolean(merged.uid) && merged.uid === state.uid;
 
-    $('pcHandle').textContent = '@' + (username || 'unknown');
-    $('pcDisplay').textContent = display || '';
-    $('pcDisplay').hidden = !display;
-    $('pcHandle').classList.toggle('is-solo', !display);
+    const handleEl = $('pcHandle');
+    const displayEl = $('pcDisplay');
+    handleEl.textContent = '@' + (username || 'unknown');
+    displayEl.textContent = display || '';
+    displayEl.hidden = !display;
+    handleEl.classList.toggle('is-solo', !display);
+    /* Both names are copy targets: the username copies without the @. */
+    handleEl.title = 'Click to copy the username';
+    handleEl.setAttribute('role', 'button');
+    handleEl.tabIndex = 0;
+    displayEl.title = display ? 'Click to copy the display name' : '';
+    if (display) displayEl.setAttribute('role', 'button');
+    else displayEl.removeAttribute('role');
+    displayEl.tabIndex = display ? 0 : -1;
 
     const badgeSlot = $('pcBadge');
     if (badgeSlot) {
@@ -5020,7 +5285,7 @@
       zoom: merged.avatarZoom,
       x: merged.avatarX,
       y: merged.avatarY,
-    });
+    }, { animate: true });
 
     /* Remember who this card belongs to so the picture can be opened full size
        with the right name underneath it. */
@@ -5235,6 +5500,40 @@
       copyUserId();
     });
   }
+
+  /* Clicking either name on the mini profile copies it. The username is
+     copied without its leading @ so it can be pasted straight into a handle
+     field; the display name is copied exactly as shown. */
+  let nameFlashTimer = null;
+
+  function copyProfileName(which) {
+    const el = which === 'handle' ? $('pcHandle') : $('pcDisplay');
+    if (!el || el.hidden) return;
+    let value = (el.textContent || '').trim();
+    if (which === 'handle') value = value.replace(/^@/, '');
+    if (!value || value === 'unknown') return;
+    copyText(value).then((ok) => {
+      if (!ok) {
+        toast('Could not copy that name.', 'error');
+        return;
+      }
+      el.classList.add('is-copied');
+      clearTimeout(nameFlashTimer);
+      nameFlashTimer = setTimeout(() => el.classList.remove('is-copied'), 1200);
+      toast(which === 'handle' ? 'Username copied.' : 'Display name copied.');
+    });
+  }
+
+  [['pcHandle', 'handle'], ['pcDisplay', 'display']].forEach(([id, which]) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('click', () => copyProfileName(which));
+    el.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      copyProfileName(which);
+    });
+  });
 
   function closeProfileCard() {
     const card = $('profileCard');
@@ -6601,7 +6900,7 @@
     if (entry.caption) {
       const cap = document.createElement('p');
       cap.className = 'contentcard__caption';
-      cap.textContent = entry.caption;
+      renderMarkdown(cap, entry.caption);
       card.insertBefore(cap, foot);
     }
     return card;
