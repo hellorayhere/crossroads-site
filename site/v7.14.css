@@ -95,48 +95,46 @@
   color: var(--pc-ink, #fff) !important;
 }
 
-/* ── mini profile entrance: spring + scrim bloom ─────────────────────────── */
+/* ── mini profile entrance: restrained, product-grade motion ────────────
+   No bounce, no rotation, no overshoot. The card settles from 97% with a
+   single ease-out curve while the content fades in on a short stagger, which
+   reads as a native sheet rather than a cartoon pop. */
 .profilecard__scrim {
-  transition: opacity 0.26s ease, backdrop-filter 0.26s ease;
+  transition: opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+              backdrop-filter 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .profilecard.is-open .profilecard__scrim {
   opacity: 1;
-  backdrop-filter: blur(7px) saturate(0.9);
-  -webkit-backdrop-filter: blur(7px) saturate(0.9);
+  backdrop-filter: blur(6px) saturate(0.92);
+  -webkit-backdrop-filter: blur(6px) saturate(0.92);
 }
 
 #profileCard.is-open .profilecard__card {
-  animation: pcPopSpring 0.5s cubic-bezier(0.18, 1.16, 0.3, 1) both;
+  animation: pcSettle 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 #profileCard.is-open .profilecard__avatar {
-  animation: pcAvatarSpring 0.62s cubic-bezier(0.18, 1.16, 0.3, 1) 0.05s both;
+  animation: pcAvatarIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
 }
 #profileCard.is-open .profilecard__ident {
-  animation: pcIdentIn 0.5s cubic-bezier(0.18, 1.16, 0.3, 1) 0.1s both;
+  animation: pcRise 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
 }
 #profileCard.is-open .profilecard__bio,
 #profileCard.is-open .profilecard__stats,
 #profileCard.is-open .profilecard__actions {
-  animation: pcFadeUp 0.52s cubic-bezier(0.18, 1.16, 0.3, 1) 0.14s both;
+  animation: pcRise 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.09s both;
 }
 
-@keyframes pcPopSpring {
-  0%   { opacity: 0; transform: translateY(26px) scale(0.92); }
-  60%  { opacity: 1; transform: translateY(-3px) scale(1.012); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+@keyframes pcSettle {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes pcAvatarSpring {
-  0%   { opacity: 0; transform: scale(0.62) rotate(-10deg); }
-  65%  { opacity: 1; transform: scale(1.06) rotate(2deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0); }
+@keyframes pcAvatarIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to   { opacity: 1; transform: scale(1); }
 }
-@keyframes pcIdentIn {
-  0%   { opacity: 0; transform: translateX(-18px); }
-  100% { opacity: 1; transform: translateX(0); }
-}
-@keyframes pcFadeUp {
-  0%   { opacity: 0; transform: translateY(12px); }
-  100% { opacity: 1; transform: translateY(0); }
+@keyframes pcRise {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 body.is-calm #profileCard.is-open .profilecard__card,
@@ -146,6 +144,22 @@ body.is-calm #profileCard.is-open .profilecard__bio,
 body.is-calm #profileCard.is-open .profilecard__stats,
 body.is-calm #profileCard.is-open .profilecard__actions {
   animation: none;
+}
+
+/* ── members tab: status picker sits at the foot of the panel ────────────
+   The page becomes a column so the picker is pushed to the bottom of the
+   viewport instead of floating directly under a short member list. */
+#panel-members .page {
+  display: flex;
+  flex-direction: column;
+}
+#panel-members .members {
+  flex: 0 0 auto;
+  margin-bottom: 18px;
+}
+#panel-members .statuspick {
+  margin-top: auto;
+  flex: 0 0 auto;
 }
 
 /* ── settings: wider canvas, three columns on big screens ────────────────── */

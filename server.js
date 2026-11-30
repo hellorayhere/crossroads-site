@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.25.1';
+const BUILD = '7.26.0';
 const STARTED_AT = Date.now();
 
 const LIMITS = {
@@ -2427,13 +2427,97 @@ async function migrateInlineImages() {
   }
 }
 
+/* ── User ID migration ───────────────────────────────────────────────────────
+   Public IDs are 12-digit numbers. Accounts created before that rule still
+   carry the old hex id, so on boot we hand them a fresh numeric id and rewrite
+   every place that stored the old value: message rows, DMs, dox entries and
+   votes, content posts, friend edges, blocks, badges, admin/ban/mute lists,
+   audit rows and webhook owners. Nothing is deleted — only the id changes. */
+const NUMERIC_UID_RE = /^\d{12}$/;
+
+function numericUid(target, taken) {
+  for (let i = 0; i < 200; i += 1) {
+    const candidate = String(crypto.randomInt(0, 1000000000000)).padStart(12, '0');
+    if (taken.has(candidate)) continue;
+    if (Object.values(target.accounts).some((a) => a && a.uid === candidate)) continue;
+    taken.add(candidate);
+    return candidate;
+  }
+  return '';
+}
+
+function migrateUserIds(target) {
+  const accounts = Object.values(target.accounts || {}).filter(Boolean);
+  const taken = new Set(accounts.filter((a) => NUMERIC_UID_RE.test(a.uid || '')).map((a) => a.uid));
+  const remap = new Map();
+
+  for (const acc of accounts) {
+    if (NUMERIC_UID_RE.test(acc.uid || '')) continue;
+    const next = numericUid(target, taken);
+    if (!next) continue;
+    remap.set(acc.uid || '', next);
+    acc.uid = next;
+  }
+  if (!remap.size) return 0;
+
+  const m = (v) => (typeof v === 'string' && remap.has(v) ? remap.get(v) : v);
+  const mList = (list) => (Array.isArray(list) ? list.map(m) : list);
+  const mKeys = (obj) => {
+    if (!obj || typeof obj !== 'object') return obj;
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) out[m(k)] = v;
+    return out;
+  };
+
+  for (const entry of target.messages || []) if (entry) entry.uid = m(entry.uid);
+  for (const entry of target.dms || []) {
+    if (!entry) continue;
+    entry.from = m(entry.from);
+    entry.to = m(entry.to);
+  }
+  for (const entry of target.doxes || []) {
+    if (!entry) continue;
+    entry.uid = m(entry.uid);
+    entry.likes = mList(entry.likes);
+    entry.dislikes = mList(entry.dislikes);
+  }
+  for (const entry of target.content || []) if (entry) entry.uid = m(entry.uid);
+  for (const hook of Object.values(target.webhooks || {})) if (hook) hook.uid = m(hook.uid);
+
+  for (const acc of accounts) {
+    if (acc.friends && typeof acc.friends === 'object') acc.friends = mKeys(acc.friends);
+  }
+
+  target.blocks = mKeys(target.blocks);
+  for (const key of Object.keys(target.blocks || {})) {
+    target.blocks[key] = mList(target.blocks[key]);
+  }
+  target.badges = mKeys(target.badges);
+  target.banned = mKeys(target.banned);
+  target.muted = mKeys(target.muted);
+  target.admins = mList(target.admins || []);
+  for (const row of target.audit || []) {
+    if (!row) continue;
+    if (row.byUid !== undefined) row.byUid = m(row.byUid);
+    if (row.targetUid !== undefined) row.targetUid = m(row.targetUid);
+  }
+
+  return remap.size;
+}
+
 async function boot() {
   storage.setMergeHandler((remote) => {
     state = mergeStates(state, remote);
+    if (migrateUserIds(state)) persist();
     return state;
   });
   await storage.ensureRepo();
   state = await storage.load();
+  const renamed = migrateUserIds(state);
+  if (renamed) {
+    console.log(`migrated ${renamed} account id(s) to 12-digit numbers`);
+    persist();
+  }
   const result = sanitizeState(state);
   if (result && (result.removed > 0 || result.doxRemoved > 0)) {
     console.log(`purged ${result.removed} message(s) and ${result.doxRemoved} dox entr(ies)`);
