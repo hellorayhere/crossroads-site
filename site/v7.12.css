@@ -10,10 +10,10 @@
 /* Badges now live on the profile and mini profile only. On the mini profile
    the mark sits directly under the @handle and is large enough to read. */
 #profileCard .profilecard__top {
-  align-items: flex-start;
-  gap: 24px;
+  align-items: flex-end;
+  gap: 22px;
   padding: 0 34px;
-  margin-top: -58px;
+  margin-top: -34px;
 }
 
 #profileCard .profilecard__avatar {
@@ -25,23 +25,60 @@
 }
 
 /* The identity block stacks the name row above the badge, so the mark hugs
-   the handle instead of floating off to the side of the card. */
+   the handle instead of floating off to the side of the card. It is bottom
+   aligned with the avatar, which keeps the whole block below the banner. */
 #profileCard .profilecard__ident {
   flex-direction: column;
   align-items: flex-start;
   flex-wrap: nowrap;
-  gap: 7px;
-  padding-bottom: 8px;
+  gap: 8px;
+  padding-bottom: 2px;
   min-width: 0;
 }
 
+/* Display name on the left, @handle on the right, both at the same size. */
 #profileCard .profilecard__names {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 14px;
+  justify-content: flex-start;
+  gap: 4px 14px;
   min-width: 0;
+}
+
+#profileCard .profilecard__display,
+#profileCard .profilecard__handle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#profileCard .profilecard__display {
+  color: var(--text);
+  order: 1;
+}
+
+#profileCard .profilecard__handle {
+  color: var(--text-3);
+  font-weight: 500;
+  order: 2;
+}
+
+#profileCard .profilecard__display[hidden] {
+  display: none;
+}
+
+/* With no display name the handle stands alone, but keeps the same size so
+   the line never jumps between members. */
+#profileCard .profilecard__handle.is-solo {
+  font-size: 22px;
 }
 
 #profileCard .profilecard__badge {
@@ -707,9 +744,14 @@
 
 @media (max-width: 640px) {
   #profileCard .profilecard__top {
-    gap: 16px;
+    gap: 14px;
     padding: 0 20px;
-    margin-top: -44px;
+    margin-top: -28px;
+  }
+
+  #profileCard .profilecard__display,
+  #profileCard .profilecard__handle {
+    font-size: 17px;
   }
 
   #profileCard .profilecard__avatar {
@@ -753,4 +795,45 @@
   .profilepreview__meter-track i {
     transition: none;
   }
+}
+
+/* ─────────────────────────────── 7. Content owner lock ─────────────────── */
+
+/* Content is a curated feed: the composer is replaced by a quiet notice for
+   everyone who is not @route, so the page still reads as a feed, not a form. */
+.contentcomposer.is-locked .contentcomposer__row,
+.contentcomposer.is-locked .contentcomposer__preview {
+  display: none;
+}
+
+.contentcomposer__lock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-2);
+  background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.contentcomposer__lock[hidden] {
+  display: none;
+}
+
+.contentcomposer__lock strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.contentcomposer__lock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
 }

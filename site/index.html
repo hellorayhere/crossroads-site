@@ -9,19 +9,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.12.1" />
-<link rel="stylesheet" href="v6.css?v=7.12.1" />
-<link rel="stylesheet" href="v6.2.css?v=7.12.1" />
-<link rel="stylesheet" href="v6.3.css?v=7.12.1" />
-<link rel="stylesheet" href="v6.4.css?v=7.12.1" />
-<link rel="stylesheet" href="v7.css?v=7.12.1" />
-<link rel="stylesheet" href="v7.4.css?v=7.12.1" />
-<link rel="stylesheet" href="v7.5.css?v=7.12.1" />
-<link rel="stylesheet" href="v7.6.css?v=7.12.1" />
-<link rel="stylesheet" href="v7.7.css?v=7.12.1" />
-  <link rel="stylesheet" href="v7.8.css?v=7.12.1" />
-  <link rel="stylesheet" href="v7.9.css?v=7.12.1" />
-  <link rel="stylesheet" href="v7.12.css?v=7.12.1" />
+<link rel="stylesheet" href="styles.css?v=7.13.0" />
+<link rel="stylesheet" href="v6.css?v=7.13.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.13.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.13.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.13.0" />
+<link rel="stylesheet" href="v7.css?v=7.13.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.13.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.13.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.13.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.13.0" />
+  <link rel="stylesheet" href="v7.8.css?v=7.13.0" />
+  <link rel="stylesheet" href="v7.9.css?v=7.13.0" />
+  <link rel="stylesheet" href="v7.12.css?v=7.13.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -58,7 +58,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.12.1</span>
+      <span>Build 7.13.0</span>
     </div>
   </div>
 </div>
@@ -108,7 +108,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.12.1</span>
+      <span class="auth__foot-item">Build 7.13.0</span>
     </div>
   </div>
 
@@ -416,6 +416,10 @@
           <input type="file" id="contentFileImage" accept="image/png,image/jpeg,image/webp" hidden />
           <input type="file" id="contentFileGif" accept="image/gif" hidden />
           <input type="file" id="contentFileVideo" accept="video/mp4,video/webm,video/quicktime" hidden />
+          <p class="contentcomposer__lock" id="contentComposerLock" hidden>
+            <span class="contentcomposer__lock-dot" aria-hidden="true"></span>
+            Only <strong>@route</strong> can post, reply or edit in Content. You can watch the feed.
+          </p>
         </div>
       </div>
     </section>
@@ -1165,8 +1169,8 @@
       <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
       <div class="profilecard__ident">
         <div class="profilecard__names">
-          <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
           <p class="profilecard__display" id="pcDisplay"></p>
+          <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
         </div>
         <div class="profilecard__badge" id="pcBadge" hidden></div>
       </div>
@@ -1368,6 +1372,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.12.1"></script>
+<script src="app.js?v=7.13.0"></script>
 </body>
 </html>

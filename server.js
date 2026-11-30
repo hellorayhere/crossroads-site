@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.12.1';
+const BUILD = '7.13.0';
 
 const LIMITS = {
   username: 15,
@@ -156,6 +156,19 @@ function badgeOf(uidValue) {
     image: storage.present(badge.image || ''),
     at: badge.at || 0,
   };
+}
+
+/* Every badge map that leaves the server goes through here. Blob refs are
+ * stored as `blob:<id>` and only become a fetchable `/blob/<id>` URL after
+ * `storage.present()`. Sending the raw map meant a badge picture showed once
+ * (from the `badge` event) and then broke on the next full state sync. */
+function presentedBadges() {
+  const out = {};
+  for (const [uidValue, badge] of Object.entries(state.badges || {})) {
+    const presented = badgeOf(uidValue);
+    if (presented) out[uidValue] = presented;
+  }
+  return out;
 }
 
 function isBanned(account) {
@@ -680,7 +693,7 @@ function snapshot(account) {
     },
     admin: isAdmin(account),
     owner: isOwner(account),
-    badges: state.badges,
+    badges: presentedBadges(),
     limits: LIMITS,
   };
 }
@@ -713,7 +726,7 @@ function adminSnapshot(account) {
     messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
     content: state.content.slice(-LIMITS.content).map(presentContent),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
-    badges: state.badges,
+    badges: presentedBadges(),
     admins: state.admins.slice(),
     banned: state.banned,
     muted: state.muted,
@@ -1886,6 +1899,12 @@ wss.on('connection', (ws) => {
 
     /* ---- content posts (image / gif / video, no text) ---- */
     if (msg.t === 'content') {
+      /* Content is a curated feed: only the owner @route posts to it. Everyone
+       * else can watch, open and scroll, but cannot add, reply or edit. */
+      if (!isOwner(account)) {
+        send(ws, { t: 'error', message: 'Only @route can post in Content.' });
+        return;
+      }
       if (state.settings.lockContent) {
         send(ws, { t: 'error', message: 'The content feed is locked by an admin.' });
         return;
@@ -1943,7 +1962,11 @@ wss.on('connection', (ws) => {
     if (msg.t === 'content-del') {
       const idx = state.content.findIndex((c) => c.id === msg.id);
       if (idx === -1) return;
-      if (state.content[idx].uid !== account.uid && !isAdmin(account)) return;
+      /* Owner-only, matching who is allowed to post. */
+      if (!isOwner(account)) {
+        send(ws, { t: 'error', message: 'Only @route can manage Content.' });
+        return;
+      }
       state.content.splice(idx, 1);
       persist();
       broadcast({ t: 'content-del', id: msg.id });

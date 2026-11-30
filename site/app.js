@@ -96,7 +96,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.12.1';
+  const BUILD_VERSION = '7.13.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -5468,6 +5468,20 @@
       img.src = badge.image;
       img.alt = '';
       img.decoding = 'async';
+      /* If the picture cannot load, fall back to the icon so the mark never
+       * turns into an empty box. */
+      img.addEventListener('error', () => {
+        if (!img.parentNode) return;
+        if (badge.icon) {
+          const icon = document.createElement('span');
+          icon.className = 'badge__icon';
+          icon.textContent = badge.icon;
+          img.replaceWith(icon);
+        } else {
+          /* Nothing left to draw — drop the empty chip rather than show a box. */
+          wrap.remove();
+        }
+      });
       wrap.appendChild(img);
     } else if (badge.icon) {
       const icon = document.createElement('span');
@@ -5496,10 +5510,25 @@
     const items = state.content || [];
     if ($('contentEmpty')) $('contentEmpty').hidden = items.length > 0;
     if ($('contentPill')) $('contentPill').textContent = items.length + (items.length === 1 ? ' post' : ' posts');
+    applyContentLock();
     items
       .slice()
       .reverse()
       .forEach((entry) => grid.appendChild(buildContentCard(entry)));
+  }
+
+  /* Content is owner-curated: only @route may post, reply or edit. Everyone
+     else keeps the feed but loses the composer. */
+  function applyContentLock() {
+    const composer = $('contentComposer');
+    if (!composer) return;
+    const locked = !state.owner;
+    composer.classList.toggle('is-locked', locked);
+    if ($('contentComposerLock')) $('contentComposerLock').hidden = !locked;
+    ['contentAttachBtn', 'contentPostBtn'].forEach((id) => {
+      const btn = $(id);
+      if (btn) btn.disabled = locked;
+    });
   }
 
   function buildContentCard(entry) {
@@ -5545,7 +5574,7 @@
     who.append(nm, meta);
     foot.append(av, who);
 
-    if (entry.uid === state.uid || state.admin) {
+    if (state.owner) {
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'contentcard__del';
@@ -5608,6 +5637,10 @@
   }
 
   function postContent() {
+    if (!state.owner) {
+      toast('Only @route can post in Content.', 'error');
+      return;
+    }
     if (!pendingContentMedia) {
       toast('Attach an image, GIF or video first.', 'error');
       return;
