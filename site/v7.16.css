@@ -1,0 +1,618 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   v7.16 — direct message revamp
+   Wider gutters, calmer type, quoted replies, inline editing and a composer
+   that has room to breathe. No bounce, no overshoot.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── shell ─────────────────────────────────────────────────────────────── */
+
+.dm {
+  grid-template-columns: 320px minmax(0, 1fr);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+.dm__side {
+  background: color-mix(in srgb, var(--panel) 42%, transparent);
+}
+
+.dm__side-head {
+  padding: 18px 18px 12px;
+}
+
+.dm__search {
+  padding: 0 18px 12px;
+}
+
+.dm__search input {
+  height: 34px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.dm__list {
+  padding: 4px 10px 16px;
+  gap: 2px;
+}
+
+.dm__item {
+  padding: 10px 10px;
+  border-radius: 10px;
+  gap: 11px;
+  position: relative;
+  transition: background 0.16s ease;
+}
+
+.dm__item.is-active {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel-2));
+}
+
+.dm__item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.dm__item-name {
+  font-size: 12.5px;
+}
+
+.dm__item-preview {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ── header ────────────────────────────────────────────────────────────── */
+
+.dm__head {
+  padding: 14px 26px;
+  gap: 14px;
+  background: color-mix(in srgb, var(--panel) 46%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.dm__peer {
+  gap: 12px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 11px;
+  transition: background 0.16s ease;
+}
+
+.dm__peer .avatar--sm {
+  width: 38px;
+  height: 38px;
+  font-size: 12px;
+}
+
+.dm__peer-name {
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+
+.dm__peer-handle {
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.dm__head-actions {
+  gap: 6px;
+}
+
+.dm__head-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+/* ── thread ────────────────────────────────────────────────────────────── */
+
+.dm__messages {
+  padding: 26px 28px 18px;
+  gap: 2px;
+  scroll-behavior: smooth;
+}
+
+.dm__messages::-webkit-scrollbar {
+  width: 10px;
+}
+
+.dm__messages::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-4) 30%, transparent);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 99px;
+}
+
+/* Sit the conversation on the composer instead of floating at the top. */
+.dm__messages > *:first-child {
+  margin-top: auto;
+}
+
+.dm__day {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 22px 0 14px;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--text-4);
+}
+
+.dm__day::before,
+.dm__day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.dm__thread-empty {
+  margin: auto;
+  max-width: 300px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-4);
+  padding: 40px 0;
+}
+
+/* ── message rows ──────────────────────────────────────────────────────── */
+
+.dm__msg {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  animation: none;
+  transition: background 0.16s ease;
+}
+
+.dm__msg:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.dm__msg + .dm__msg {
+  margin-top: 2px;
+}
+
+.dm__msg--cont {
+  padding-top: 2px;
+}
+
+.dm__msg--cont .dm__msg-avatar {
+  visibility: hidden;
+}
+
+.dm__msg--cont .dm__msg-head {
+  display: none;
+}
+
+.dm__msg-avatar {
+  margin-top: 2px;
+  width: 26px;
+  height: 26px;
+}
+
+.dm__msg-body {
+  max-width: min(600px, 74%);
+  gap: 7px;
+}
+
+.dm__msg-head {
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.dm__msg-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-2);
+}
+
+.dm__msg-time {
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--text-4);
+  opacity: 0.75;
+}
+
+.dm__msg-text {
+  font-size: 13.5px;
+  line-height: 1.62;
+  padding: 10px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  letter-spacing: 0.002em;
+}
+
+.dm__msg--mine .dm__msg-text {
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel-2));
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.dm__msg-text.is-deleted {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-4);
+  border-style: dashed;
+  background: transparent;
+}
+
+.dm__msg-gone-timer {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+
+.dm__msg-media {
+  max-width: 300px;
+  max-height: 300px;
+  border-radius: 12px;
+}
+
+/* ── hover actions ─────────────────────────────────────────────────────── */
+
+.dm__msg-actions {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  border: 1px solid var(--line);
+  opacity: 0;
+  transform: translateY(2px);
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.dm__msg:hover .dm__msg-actions,
+.dm__msg:focus-within .dm__msg-actions {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.dm__msg-act {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.dm__msg-act:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.dm__msg-act--danger:hover {
+  color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 12%, transparent);
+}
+
+/* ── quoted reply ──────────────────────────────────────────────────────── */
+
+.dm__quote {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+  max-width: 100%;
+  padding: 7px 11px 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: var(--sans);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.dm__quote:hover {
+  border-color: var(--line-3);
+  background: color-mix(in srgb, var(--panel-2) 80%, transparent);
+}
+
+.dm__quote-bar {
+  flex: none;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.dm__quote-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dm__quote-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+}
+
+.dm__quote-line {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.dm__msg--mine .dm__quote {
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+}
+
+/* ── inline edit ───────────────────────────────────────────────────────── */
+
+.dm__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: min(460px, 100%);
+  padding: 9px 11px;
+  border-radius: 14px;
+  border: 1px solid var(--accent-line);
+  background: var(--panel-2);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dm__edit-area {
+  width: 100%;
+  min-height: 38px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.dm__edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dm__edit-hint {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-4);
+  letter-spacing: 0.02em;
+}
+
+.dm__edit-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.dm__edit-btn:hover {
+  color: var(--text);
+  border-color: var(--line-3);
+}
+
+.dm__edit-btn--save {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.dm__edit-btn--save:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ── flash on jump-to ──────────────────────────────────────────────────── */
+
+.dm__msg.is-flash {
+  animation: dmFlash 1.4s ease;
+}
+
+@keyframes dmFlash {
+  0%,
+  60% {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* ── composer ──────────────────────────────────────────────────────────── */
+
+.dm__composer {
+  padding: 12px 26px 18px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 30%, transparent);
+}
+
+.dm__composer .composer__box {
+  padding: 7px;
+  border-radius: 16px;
+}
+
+.dm__composer .composer__input {
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 8px 4px;
+}
+
+.dm__composer-meta {
+  margin-top: 9px;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+.dm__replychip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 9px;
+  padding: 8px 10px 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--panel-2) 75%, transparent);
+  animation: dmChipIn 0.16s ease;
+}
+
+.dm__replychip[hidden] {
+  display: none;
+}
+
+@keyframes dmChipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dm__replychip-bar {
+  flex: none;
+  width: 2px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.dm__replychip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dm__replychip-k {
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+.dm__replychip-k b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.dm__replychip-v {
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm__replychip-x {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-4);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.dm__replychip-x:hover {
+  color: var(--text);
+  border-color: var(--line-3);
+}
+
+/* ── empty state ───────────────────────────────────────────────────────── */
+
+.dm__empty {
+  padding: 48px 40px;
+  gap: 10px;
+}
+
+.dm__empty h3 {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+.dm__empty p {
+  font-size: 13px;
+  max-width: 380px;
+  line-height: 1.65;
+}
+
+/* ── narrow screens ────────────────────────────────────────────────────── */
+
+@media (max-width: 860px) {
+  .dm__messages {
+    padding: 18px 16px 12px;
+  }
+  .dm__head {
+    padding: 12px 16px;
+  }
+  .dm__composer {
+    padding: 10px 16px 14px;
+  }
+  .dm__msg-body {
+    max-width: 84%;
+  }
+  .dm__msg-actions {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}
+
+/* ── calm mode ─────────────────────────────────────────────────────────── */
+
+body.is-calm .dm__msg,
+body.is-calm .dm__replychip,
+body.is-calm .dm__msg.is-flash {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm__msg,
+  .dm__replychip,
+  .dm__msg.is-flash {
+    animation: none;
+  }
+  .dm__messages {
+    scroll-behavior: auto;
+  }
+}

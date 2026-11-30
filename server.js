@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.27.0';
+const BUILD = '7.28.3';
 const STARTED_AT = Date.now();
 
 const LIMITS = {
@@ -46,6 +46,9 @@ const LIMITS = {
 };
 
 const TOMBSTONE_MS = 2 * 60 * 1000;
+/* A deleted direct message keeps its tombstone for one minute, then the row is
+   dropped from the thread entirely. */
+const DM_TOMBSTONE_MS = 60 * 1000;
 
 const THEMES = ['ember', 'black', 'midnight', 'forest', 'violet'];
 const DEFAULT_THEME = 'ember';
@@ -2190,6 +2193,39 @@ wss.on('connection', (ws) => {
       const fileSize = media && mediaKind === 'file' ? clampNum(msg.fileSize, 0, LIMITS.file, 0) : 0;
       if (!text && !media) return;
 
+      /* Optional reply — snapshot the quoted line so it survives edits/deletes. */
+      let reply = null;
+      if (typeof msg.replyTo === 'string' && msg.replyTo) {
+        const target = state.dms.find((m) => m.id === msg.replyTo);
+        const sameThread =
+          target &&
+          ((target.from === account.uid && target.to === to.uid) ||
+            (target.from === to.uid && target.to === account.uid));
+        if (sameThread && !target.deleted) {
+          const targetMine = target.from === account.uid;
+          const fallback = target.media
+            ? target.mediaKind === 'file'
+              ? 'File attachment'
+              : target.mediaKind === 'video'
+                ? 'Video attachment'
+                : 'Image attachment'
+            : '';
+          reply = {
+            id: target.id,
+            from: target.from,
+            name: targetMine
+              ? account.displayName || account.username
+              : to.displayName || to.username,
+            username: targetMine ? account.username : to.username,
+            text: (target.text || fallback).slice(0, LIMITS.reply),
+            media: target.media || '',
+            mediaKind: target.mediaKind || '',
+            fileName: target.fileName || '',
+            fileSize: target.fileSize || 0,
+          };
+        }
+      }
+
       const entry = {
         id: uid(),
         from: account.uid,
@@ -2211,6 +2247,7 @@ wss.on('connection', (ws) => {
         mediaKind,
         fileName,
         fileSize,
+        reply,
         at: Date.now(),
         deleted: false,
         deletedAt: 0,
@@ -2221,6 +2258,20 @@ wss.on('connection', (ws) => {
       const payload = { t: 'dm', message: presentDm(entry) };
       sendToUid(account.uid, payload);
       sendToUid(to.uid, payload);
+      return;
+    }
+
+    if (msg.t === 'dm-edit') {
+      const entry = state.dms.find((m) => m.id === msg.id);
+      if (!entry || entry.from !== account.uid || entry.deleted) return;
+      const text = clean(msg.text, LIMITS.dm);
+      if (!text && !entry.media) return;
+      entry.text = text;
+      entry.editedAt = Date.now();
+      persist();
+      const payload = { t: 'dm-edit', id: entry.id, text: entry.text, editedAt: entry.editedAt };
+      sendToUid(entry.from, payload);
+      sendToUid(entry.to, payload);
       return;
     }
 
@@ -2375,6 +2426,23 @@ setInterval(() => {
   persist();
   broadcast({ t: 'msg-remove', ids: [...ids] });
 }, 15000);
+
+setInterval(() => {
+  const now = Date.now();
+  const expired = state.dms.filter((m) => m.deleted && m.deletedAt && now - m.deletedAt >= DM_TOMBSTONE_MS);
+  if (!expired.length) return;
+  const ids = new Set(expired.map((m) => m.id));
+  state.dms = state.dms.filter((m) => !ids.has(m.id));
+  persist();
+  const told = new Set();
+  for (const entry of expired) {
+    for (const who of [entry.from, entry.to]) {
+      if (!who || told.has(who)) continue;
+      told.add(who);
+      sendToUid(who, { t: 'dm-remove', ids: expired.filter((m) => m.from === who || m.to === who).map((m) => m.id) });
+    }
+  }
+}, 10000);
 
 setInterval(() => {
   for (const ws of sockets.keys()) {

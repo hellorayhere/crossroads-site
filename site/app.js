@@ -11,6 +11,7 @@
   const LS_PREFS = 'crossroads.prefs';
   const LS_TAB = 'crossroads.tab';
   const TOMBSTONE_MS = 2 * 60 * 1000;
+  const DM_TOMBSTONE_MS = 60 * 1000;
 
   const $ = (id) => document.getElementById(id);
 
@@ -165,6 +166,7 @@
   let dmOpen = [];
   let dmUnread = {};
   let dmActive = '';
+  let dmReplyTo = '';
   let dmPeerCache = {};
   let pendingDmMedia = '';
   let pendingDmMediaKind = '';
@@ -177,7 +179,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.27.0';
+  const BUILD_VERSION = '7.28.3';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -963,9 +965,30 @@
           m.deletedAt = msg.deletedAt || Date.now();
           m.text = '';
           m.media = '';
+          if (dmReplyTo === m.id) clearDmReply();
+          scheduleDmRemoval(m.id, m.deletedAt);
           renderDms();
-          renderDmThread();
+          renderDmThread({ scroll: false });
         }
+        break;
+      }
+
+      case 'dm-edit': {
+        const m = state.dms.find((x) => x.id === msg.id);
+        if (m) {
+          m.text = msg.text;
+          m.editedAt = msg.editedAt;
+          renderDmThread({ scroll: false });
+        }
+        break;
+      }
+
+      case 'dm-remove': {
+        const ids = new Set(msg.ids || []);
+        if (!ids.size) break;
+        state.dms = state.dms.filter((m) => !ids.has(m.id));
+        renderDms();
+        renderDmThread({ scroll: false });
         break;
       }
 
@@ -2786,6 +2809,7 @@
     saveDmState();
     if (dmActive === target) {
       dmActive = '';
+      clearDmReply();
       $('dmThread').hidden = true;
       $('dmEmpty').hidden = false;
     }
@@ -2804,9 +2828,173 @@
     toast(blocked ? 'Member unblocked.' : 'Member blocked.');
   }
 
+  function dmMessageLabel(m) {
+    if ((m.text || '').trim()) return m.text;
+    if (m.mediaKind === 'file') return 'File attachment';
+    if (m.mediaKind === 'video') return 'Video attachment';
+    if (m.media) return 'Image attachment';
+    return 'Message';
+  }
+
+  function scheduleDmRemoval(id, deletedAt) {
+    const wait = Math.max(0, deletedAt + DM_TOMBSTONE_MS - Date.now());
+    setTimeout(() => {
+      const before = state.dms.length;
+      state.dms = state.dms.filter((m) => m.id !== id);
+      if (state.dms.length !== before) {
+        renderDms();
+        renderDmThread({ scroll: false });
+      }
+    }, wait + 150);
+  }
+
+  /* Keep the tombstone countdown honest without re-rendering the thread. */
+  setInterval(() => {
+    const nodes = dmMessagesEl.querySelectorAll('.dm__msg-gone-timer');
+    if (!nodes.length) return;
+    const now = Date.now();
+    nodes.forEach((el) => {
+      const until = Number(el.dataset.until) || 0;
+      const left = Math.max(0, Math.ceil((until - now) / 1000));
+      el.textContent = left > 0 ? 'Removing in ' + left + 's' : 'Removing\u2026';
+    });
+  }, 1000);
+
+  function scrollToDmMessage(id) {    const target = dmMessagesEl.querySelector('[data-id="' + id + '"]');
+    if (!target) return;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.classList.remove('is-flash');
+    void target.offsetWidth;
+    target.classList.add('is-flash');
+    setTimeout(() => target.classList.remove('is-flash'), 1400);
+  }
+
+  function setDmReply(id) {
+    const m = state.dms.find((x) => x.id === id);
+    if (!m || !dmActive) return;
+    dmReplyTo = id;
+    const peer = dmPeerInfo(dmActive);
+    const chip = $('dmReplyChip');
+    if (!chip) return;
+    $('dmReplyName').textContent = m.from === state.uid ? 'yourself' : peer.name || peer.username || 'this member';
+    $('dmReplyPreview').textContent = dmMessageLabel(m).slice(0, 140);
+    chip.hidden = false;
+    const field = $('dmInput');
+    if (field && !field.disabled) field.focus();
+  }
+
+  function clearDmReply() {
+    dmReplyTo = '';
+    const chip = $('dmReplyChip');
+    if (chip) chip.hidden = true;
+  }
+
+  function startDmEdit(row, m) {
+    const body = row.querySelector('.dm__msg-body');
+    if (!body || body.querySelector('.dm__edit')) return;
+    const original = body.querySelector('.dm__msg-text');
+    const wrap = document.createElement('div');
+    wrap.className = 'dm__edit';
+    const area = document.createElement('textarea');
+    area.className = 'dm__edit-area';
+    area.value = m.text || '';
+    area.maxLength = 50;
+    area.rows = 1;
+    const bar = document.createElement('div');
+    bar.className = 'dm__edit-bar';
+    const hint = document.createElement('span');
+    hint.className = 'dm__edit-hint';
+    hint.textContent = 'Enter to save \u00b7 Esc to cancel';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'dm__edit-btn';
+    cancel.textContent = 'Cancel';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'dm__edit-btn dm__edit-btn--save';
+    save.textContent = 'Save';
+
+    const close = () => {
+      wrap.remove();
+      if (original) original.hidden = false;
+    };
+    const commit = () => {
+      const value = area.value.trim();
+      if (!value && !m.media) {
+        toast('Message cannot be empty.', 'error');
+        area.focus();
+        return;
+      }
+      if (value === (m.text || '')) {
+        close();
+        return;
+      }
+      m.text = value;
+      m.editedAt = Date.now();
+      send({ t: 'dm-edit', id: m.id, text: value });
+      close();
+      renderDmThread({ scroll: false });
+    };
+
+    cancel.addEventListener('click', close);
+    save.addEventListener('click', commit);
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        commit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
+    });
+    area.addEventListener('input', () => {
+      area.style.height = 'auto';
+      area.style.height = Math.min(area.scrollHeight, 160) + 'px';
+    });
+
+    bar.append(hint, cancel, save);
+    wrap.append(area, bar);
+    if (original) original.hidden = true;
+    body.insertBefore(wrap, original ? original.nextSibling : body.firstChild);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  }
+
+  function buildDmReply(reply) {
+    const quote = document.createElement('button');
+    quote.type = 'button';
+    quote.className = 'dm__quote';
+    const bar = document.createElement('span');
+    bar.className = 'dm__quote-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'dm__quote-text';
+    const who = document.createElement('b');
+    who.className = 'dm__quote-name';
+    who.textContent = reply.name || reply.username || 'Member';
+    const line = document.createElement('span');
+    line.className = 'dm__quote-line';
+    line.textContent = (reply.text || dmMessageLabel(reply) || '').slice(0, 160);
+    text.append(who, line);
+    quote.append(bar, text);
+    quote.title = 'Jump to the quoted message';
+    quote.addEventListener('click', () => scrollToDmMessage(reply.id));
+    return quote;
+  }
+
   function renderDmThread(opts) {
     const options = opts || {};
     if (!dmActive) return;
+    /* Drop tombstones whose minute is up, even if the removal frame was
+       missed while the tab was reloading. */
+    const staleDm = state.dms.filter(
+      (m) => m.deleted && m.deletedAt && Date.now() - m.deletedAt >= DM_TOMBSTONE_MS
+    );
+    if (staleDm.length) {
+      const staleIds = new Set(staleDm.map((m) => m.id));
+      state.dms = state.dms.filter((m) => !staleIds.has(m.id));
+    }
+    const keepScroll = dmMessagesEl.scrollTop;
     const peer = dmPeerInfo(dmActive);
     paintAvatar($('dmPeerAvatar'), peer.avatar, peer.name || peer.username || '?', {
       zoom: peer.avatarZoom,
@@ -2830,7 +3018,8 @@
     $('dmBlockBtn').classList.toggle('is-danger', !blocked);
     $('dmInput').disabled = blocked;
     $('dmSend').disabled = blocked;
-    $('dmInput').placeholder = blocked ? 'You blocked this member' : 'Message…';
+    $('dmInput').placeholder = blocked ? 'You blocked this member' : 'Message\u2026';
+    if (blocked) clearDmReply();
 
     dmMessagesEl.textContent = '';
     const thread = state.dms
@@ -2845,29 +3034,38 @@
     }
 
     let lastDay = '';
+    let prev = null;
     thread.forEach((m) => {
       const day = dmDayLabel(m.at);
       if (day !== lastDay) {
         lastDay = day;
+        prev = null;
         const divider = document.createElement('div');
         divider.className = 'dm__day';
         divider.textContent = day;
         dmMessagesEl.appendChild(divider);
       }
-      dmMessagesEl.appendChild(buildDmMessage(m, peer));
+      const grouped = Boolean(
+        prev && prev.from === m.from && !prev.deleted && !m.deleted && (m.at || 0) - (prev.at || 0) < 5 * 60 * 1000
+      );
+      dmMessagesEl.appendChild(buildDmMessage(m, peer, { grouped }));
+      prev = m;
     });
 
     if (options.scroll) {
       requestAnimationFrame(() => {
         dmMessagesEl.scrollTop = dmMessagesEl.scrollHeight;
       });
+    } else {
+      dmMessagesEl.scrollTop = keepScroll;
     }
   }
 
-  function buildDmMessage(m, peer) {
+  function buildDmMessage(m, peer, opts) {
+    const options = opts || {};
     const mine = m.from === state.uid;
     const row = document.createElement('div');
-    row.className = 'dm__msg' + (mine ? ' dm__msg--mine' : '');
+    row.className = 'dm__msg' + (mine ? ' dm__msg--mine' : '') + (options.grouped ? ' dm__msg--cont' : '');
     row.dataset.id = m.id;
 
     const av = document.createElement('span');
@@ -2891,7 +3089,7 @@
     name.textContent = mine ? 'You' : (peer.name || peer.username || 'Unknown');
     const time = document.createElement('span');
     time.className = 'dm__msg-time';
-    time.textContent = timeOf(m.at) + (m.editedAt ? ' · edited' : '');
+    time.textContent = timeOf(m.at) + (m.editedAt ? ' \u00b7 edited' : '');
     head.append(name, time);
     body.appendChild(head);
 
@@ -2899,8 +3097,17 @@
       const gone = document.createElement('div');
       gone.className = 'dm__msg-text is-deleted';
       gone.textContent = 'This message was deleted.';
+      const left = m.deletedAt ? Math.max(0, m.deletedAt + DM_TOMBSTONE_MS - Date.now()) : 0;
+      if (left > 0) {
+        const timer = document.createElement('span');
+        timer.className = 'dm__msg-gone-timer';
+        timer.dataset.until = String(m.deletedAt + DM_TOMBSTONE_MS);
+        timer.textContent = 'Removing in ' + Math.max(1, Math.ceil(left / 1000)) + 's';
+        gone.appendChild(timer);
+      }
       body.appendChild(gone);
     } else {
+      if (m.reply) body.appendChild(buildDmReply(m.reply));
       if ((m.text || '').trim()) {
         const text = document.createElement('div');
         text.className = 'dm__msg-text';
@@ -2911,7 +3118,7 @@
         const hidden = document.createElement('button');
         hidden.type = 'button';
         hidden.className = 'dm__msg-hiddenmedia';
-        hidden.textContent = 'Media hidden — click to load';
+        hidden.textContent = 'Media hidden \u2014 click to load';
         hidden.addEventListener('click', () => {
           state.dmPrefs.media = true;
           renderDmThread({ scroll: false });
@@ -2938,18 +3145,50 @@
       if (url && state.dmPrefs.embeds !== false) attachEmbed(body, url);
     }
 
-    if (mine && !m.deleted) {
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'dm__msg-del';
-      del.title = 'Delete message';
-      del.setAttribute('aria-label', 'Delete message');
-      del.textContent = 'Delete';
-      del.addEventListener('click', () => send({ t: 'dm-del', id: m.id }));
-      body.appendChild(del);
+    row.append(av, body);
+
+    if (!m.deleted) {
+      const actions = document.createElement('div');
+      actions.className = 'dm__msg-actions';
+
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'dm__msg-act';
+      replyBtn.textContent = 'Reply';
+      replyBtn.title = 'Reply to this message';
+      replyBtn.addEventListener('click', () => setDmReply(m.id));
+      actions.appendChild(replyBtn);
+
+      if (mine) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'dm__msg-act';
+        editBtn.textContent = 'Edit';
+        editBtn.title = 'Edit this message';
+        editBtn.addEventListener('click', () => startDmEdit(row, m));
+        actions.appendChild(editBtn);
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'dm__msg-act dm__msg-act--danger';
+        del.textContent = 'Delete';
+        del.title = 'Delete this message';
+        del.addEventListener('click', async () => {
+          const ok = await confirmDialog({
+            title: 'Delete this message?',
+            text: 'It will be removed for both of you within a minute.',
+            detail: 'The other member will see that a message was deleted until it disappears.',
+            okLabel: 'Delete',
+            danger: true,
+          });
+          if (ok) send({ t: 'dm-del', id: m.id });
+        });
+        actions.appendChild(del);
+      }
+
+      row.appendChild(actions);
     }
 
-    row.append(av, body);
     return row;
   }
 
@@ -2962,23 +3201,23 @@
       toast('You blocked this member. Unblock to send messages.', 'error');
       return;
     }
-    if (
-      !send({
-        t: 'dm',
-        to: dmActive,
-        text,
-        media: pendingDmMedia,
-        mediaKind: pendingDmMediaKind,
-        fileName: pendingDmFileName,
-        fileSize: pendingDmFileSize,
-      })
-    )
-      return;
+    const payload = {
+      t: 'dm',
+      to: dmActive,
+      text,
+      media: pendingDmMedia,
+      mediaKind: pendingDmMediaKind,
+      fileName: pendingDmFileName,
+      fileSize: pendingDmFileSize,
+    };
+    if (dmReplyTo) payload.replyTo = dmReplyTo;
+    if (!send(payload)) return;
     field.value = '';
     pendingDmMedia = '';
     pendingDmMediaKind = '';
     pendingDmFileName = '';
     pendingDmFileSize = 0;
+    clearDmReply();
     if ($('dmFilePreview')) $('dmFilePreview').hidden = true;
     $('dmCount').textContent = '0 / 50';
     field.style.height = 'auto';
@@ -3637,6 +3876,7 @@
     $('dmSearch').addEventListener('input', renderDms);
   }
   if ($('dmSend')) $('dmSend').addEventListener('click', sendDm);
+  if ($('dmReplyCancel')) $('dmReplyCancel').addEventListener('click', clearDmReply);
   if ($('dmInput')) {
     const dmInput = $('dmInput');
     dmInput.addEventListener('input', () => {
@@ -3646,6 +3886,11 @@
       if (dmInput.value.trim()) sendTyping('dm');
     });
     dmInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && dmReplyTo) {
+        event.preventDefault();
+        clearDmReply();
+        return;
+      }
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         sendDm();
