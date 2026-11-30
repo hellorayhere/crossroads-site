@@ -97,7 +97,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.21.0';
+  const BUILD_VERSION = '7.22.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -593,6 +593,87 @@
     return true;
   }
 
+  /* ────────────────────────────── typing ──────────────────────────────
+     Two small maps of who is mid-sentence: one for the open room, one for the
+     direct message thread that is on screen. Entries carry their own timestamp
+     and are swept by a one-second tick, so an indicator can never get stuck on
+     when somebody closes their laptop mid-word. */
+
+  const typingPeers = new Map();   /* uid -> { name, at }  (room) */
+  const typingDmPeers = new Map(); /* uid -> { name, at }  (direct messages) */
+  const TYPING_TTL = 4200;
+  let typingSentAt = 0;
+  let typingDmSentAt = 0;
+
+  function sendTyping(scope) {
+    const now = Date.now();
+    if (scope === 'dm') {
+      if (!dmActive) return;
+      if (now - typingDmSentAt < 1400) return;
+      typingDmSentAt = now;
+      send({ t: 'typing', scope: 'dm', to: dmActive });
+      return;
+    }
+    if (now - typingSentAt < 1400) return;
+    typingSentAt = now;
+    send({ t: 'typing', scope: 'chat' });
+  }
+
+  function typingSentence(names, verb) {
+    if (names.length === 1) return names[0] + ' ' + verb + ' typing\u2026';
+    if (names.length === 2) return names[0] + ' and ' + names[1] + ' are typing\u2026';
+    return 'Several people are typing\u2026';
+  }
+
+  function renderChatTyping() {
+    const el = $('chatTyping');
+    if (!el) return;
+    const now = Date.now();
+    const names = [];
+    typingPeers.forEach((rec, key) => {
+      if (now - rec.at > TYPING_TTL) typingPeers.delete(key);
+      else names.push(rec.name);
+    });
+    if (!names.length) {
+      if (!el.hidden) el.hidden = true;
+      return;
+    }
+    const text = $('chatTypingText');
+    if (text) text.textContent = typingSentence(names, 'is');
+    if (el.hidden) el.hidden = false;
+  }
+
+  function renderDmTyping() {
+    const el = $('dmTyping');
+    if (!el) return;
+    const now = Date.now();
+    let rec = null;
+    typingDmPeers.forEach((entry, key) => {
+      if (now - entry.at > TYPING_TTL) typingDmPeers.delete(key);
+      else if (key === dmActive) rec = entry;
+    });
+    if (!rec) {
+      if (!el.hidden) el.hidden = true;
+      return;
+    }
+    const text = $('dmTypingText');
+    if (text) text.textContent = rec.name + ' is typing\u2026';
+    if (el.hidden) el.hidden = false;
+  }
+
+  function clearTypingFor(uidValue) {
+    typingPeers.delete(uidValue);
+    typingDmPeers.delete(uidValue);
+    renderChatTyping();
+    renderDmTyping();
+  }
+
+  setInterval(() => {
+    renderChatTyping();
+    renderDmTyping();
+  }, 1000);
+
+
   /* ──────────────────────────── protocol ─────────────────────────────── */
 
   function handle(msg) {
@@ -661,6 +742,7 @@
           saveDmState();
           if (m.from !== state.uid && state.dmPrefs.sounds !== false) chime();
         }
+        if (m.from !== state.uid) clearTypingFor(m.from);
         renderDms();
         if (peer === dmActive) renderDmThread({ scroll: true });
         break;
@@ -720,7 +802,24 @@
         else if (nearBottom()) requestAnimationFrame(() => (messagesEl.scrollTop = messagesEl.scrollHeight));
         renderMembers();
         updateCounts();
-        if (msg.message.uid !== state.uid) chime();
+        if (msg.message.uid !== state.uid) {
+          clearTypingFor(msg.message.uid);
+          chime();
+        }
+        break;
+      }
+
+      case 'typing': {
+        if (!msg.uid || msg.uid === state.uid) break;
+        const who = msg.name || msg.username || 'Someone';
+        if (msg.scope === 'dm') {
+          if (msg.to !== state.uid) break;
+          typingDmPeers.set(msg.uid, { name: who, at: Date.now() });
+          renderDmTyping();
+        } else {
+          typingPeers.set(msg.uid, { name: who, at: Date.now() });
+          renderChatTyping();
+        }
         break;
       }
 
@@ -1833,6 +1932,7 @@
     resizeInput();
     $('composerCount').textContent = `${input.value.length} / 50`;
     updateMentionPop();
+    if (input.value.trim()) sendTyping('chat');
   });
 
   input.addEventListener('click', updateMentionPop);
@@ -3305,6 +3405,7 @@
       dmInput.style.height = 'auto';
       dmInput.style.height = Math.min(dmInput.scrollHeight, 120) + 'px';
       $('dmCount').textContent = `${dmInput.value.length} / 50`;
+      if (dmInput.value.trim()) sendTyping('dm');
     });
     dmInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) {

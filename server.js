@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.21.0';
+const BUILD = '7.22.0';
 
 const LIMITS = {
   username: 15,
@@ -501,6 +501,10 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 40 * 1024 * 1
 
 /** ws -> { uid, account, joinedAt, hits: [] } */
 const sockets = new Map();
+
+/** uid|scope|peer -> last time we relayed a typing pulse. Keeps a fast typist
+ *  from turning every keystroke into a broadcast. */
+const typingPulses = new Map();
 
 function online() {
   const seen = new Map();
@@ -2040,6 +2044,41 @@ wss.on('connection', (ws) => {
     }
 
     /* ---- direct messages ---- */
+    if (msg.t === 'typing') {
+      const scope = msg.scope === 'dm' ? 'dm' : 'chat';
+      const peerUid = scope === 'dm' && typeof msg.to === 'string' ? msg.to : '';
+      if (scope === 'dm' && !peerUid) return;
+
+      const pulseKey = account.uid + '|' + scope + '|' + peerUid;
+      const now = Date.now();
+      const last = typingPulses.get(pulseKey) || 0;
+      if (now - last < 1200) return;
+      typingPulses.set(pulseKey, now);
+      if (typingPulses.size > 4000) typingPulses.clear();
+
+      const payload = {
+        t: 'typing',
+        uid: account.uid,
+        username: account.username,
+        name: account.displayName || account.username,
+        avatar: storage.present(account.avatar || ''),
+        scope,
+        to: peerUid,
+        at: now,
+      };
+
+      if (scope === 'dm') {
+        const peer = accountByUid(peerUid);
+        if (!peer) return;
+        if (blockedBetween(account.uid, peer.uid)) return;
+        sendToUid(peer.uid, payload);
+        return;
+      }
+
+      broadcast(payload, ws);
+      return;
+    }
+
     if (msg.t === 'dm') {
       if (isMuted(account)) {
         send(ws, { t: 'error', message: 'You are muted and cannot send messages right now.' });

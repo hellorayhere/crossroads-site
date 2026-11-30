@@ -9,19 +9,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.21.0" />
-<link rel="stylesheet" href="v6.css?v=7.21.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.21.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.21.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.21.0" />
-<link rel="stylesheet" href="v7.css?v=7.21.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.21.0" />
-<link rel="stylesheet" href="v7.5.css?v=7.21.0" />
-<link rel="stylesheet" href="v7.6.css?v=7.21.0" />
-<link rel="stylesheet" href="v7.7.css?v=7.21.0" />
-  <link rel="stylesheet" href="v7.8.css?v=7.21.0" />
-  <link rel="stylesheet" href="v7.9.css?v=7.21.0" />
-  <link rel="stylesheet" href="v7.12.css?v=7.21.0" />
+<link rel="stylesheet" href="styles.css?v=7.22.0" />
+<link rel="stylesheet" href="v6.css?v=7.22.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.22.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.22.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.22.0" />
+<link rel="stylesheet" href="v7.css?v=7.22.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.22.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.22.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.22.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.22.0" />
+  <link rel="stylesheet" href="v7.8.css?v=7.22.0" />
+  <link rel="stylesheet" href="v7.9.css?v=7.22.0" />
+  <link rel="stylesheet" href="v7.12.css?v=7.22.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -58,7 +58,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.21.0</span>
+      <span>Build 7.22.0</span>
     </div>
   </div>
 </div>
@@ -108,7 +108,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.21.0</span>
+      <span class="auth__foot-item">Build 7.22.0</span>
     </div>
   </div>
 
@@ -305,6 +305,11 @@
 
           <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
 
+          <div class="typing" id="chatTyping" hidden aria-live="polite">
+            <span class="typing__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="typing__text" id="chatTypingText"></span>
+          </div>
+
           <div class="composer" id="composer">
             <div class="composer__reply" id="replyBar" hidden>
               <span class="composer__reply-rail" aria-hidden="true"></span>
@@ -483,6 +488,10 @@
               </div>
             </div>
             <div class="dm__messages" id="dmMessages" aria-live="polite"></div>
+            <div class="typing typing--dm" id="dmTyping" hidden aria-live="polite">
+              <span class="typing__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="typing__text" id="dmTypingText"></span>
+            </div>
             <div class="dm__composer">
               <div class="composer__box">
                 <button type="button" class="composer__icon" id="dmAttachBtn" title="Add an attachment" aria-label="Add an attachment">Attach</button>
@@ -1393,6 +1402,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.21.0"></script>
+<script src="app.js?v=7.22.0"></script>
 </body>
 </html>
