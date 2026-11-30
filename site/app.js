@@ -96,7 +96,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.13.0';
+  const BUILD_VERSION = '7.14.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -332,6 +332,137 @@
   }
 
   const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+  /* Badge marks sit on top of banners, avatars and dark panels, so a badge
+     photo with a white square behind it looks like a sticker. We knock the
+     flat background out with a flood fill from the border, which keeps white
+     *inside* the mark (eyes, highlights, lettering) while clearing the ring
+     around it. The result is always a PNG so the alpha survives. */
+  function stripBadgeBackground(imageData, size) {
+    const d = imageData.data;
+    const at = (x, y) => (y * size + x) * 4;
+
+    const border = [];
+    for (let x = 0; x < size; x += 1) border.push(at(x, 0), at(x, size - 1));
+    for (let y = 0; y < size; y += 1) border.push(at(0, y), at(size - 1, y));
+
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (const i of border) {
+      if (d[i + 3] < 16) continue;
+      r += d[i];
+      g += d[i + 1];
+      b += d[i + 2];
+      n += 1;
+    }
+    if (!n) return; // already transparent
+    r /= n;
+    g /= n;
+    b /= n;
+
+    /* A busy border means this is a photo, not a logo on a flat backdrop.
+       Stripping there would eat the subject, so leave it alone. */
+    let spread = 0;
+    for (const i of border) {
+      if (d[i + 3] < 16) continue;
+      spread += Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b);
+    }
+    spread /= n;
+    if (spread > 96) return;
+
+    const tol = 64;
+    const dist = (i) => {
+      const dr = d[i] - r;
+      const dg = d[i + 1] - g;
+      const db = d[i + 2] - b;
+      return Math.sqrt(dr * dr + dg * dg + db * db);
+    };
+    const matches = (i) => d[i + 3] < 16 || dist(i) <= tol;
+
+    const seen = new Uint8Array(size * size);
+    const stack = [];
+    for (const i of border) {
+      const p = i / 4;
+      if (!seen[p] && matches(i)) {
+        seen[p] = 1;
+        stack.push(p);
+      }
+    }
+    while (stack.length) {
+      const p = stack.pop();
+      d[p * 4 + 3] = 0;
+      const x = p % size;
+      const y = (p - x) / size;
+      if (x > 0) {
+        const q = p - 1;
+        if (!seen[q] && matches(q * 4)) { seen[q] = 1; stack.push(q); }
+      }
+      if (x < size - 1) {
+        const q = p + 1;
+        if (!seen[q] && matches(q * 4)) { seen[q] = 1; stack.push(q); }
+      }
+      if (y > 0) {
+        const q = p - size;
+        if (!seen[q] && matches(q * 4)) { seen[q] = 1; stack.push(q); }
+      }
+      if (y < size - 1) {
+        const q = p + size;
+        if (!seen[q] && matches(q * 4)) { seen[q] = 1; stack.push(q); }
+      }
+    }
+
+    /* Soften the cut edge so the mark does not get a hard, jagged outline. */
+    const edge = [];
+    for (let p = 0; p < size * size; p += 1) {
+      if (d[p * 4 + 3] === 0) continue;
+      const x = p % size;
+      const y = (p - x) / size;
+      const touchesClear =
+        (x > 0 && d[(p - 1) * 4 + 3] === 0) ||
+        (x < size - 1 && d[(p + 1) * 4 + 3] === 0) ||
+        (y > 0 && d[(p - size) * 4 + 3] === 0) ||
+        (y < size - 1 && d[(p + size) * 4 + 3] === 0);
+      if (touchesClear) edge.push(p);
+    }
+    for (const p of edge) {
+      const i = p * 4;
+      const ratio = Math.min(1, dist(i) / tol);
+      d[i + 3] = Math.round(255 * Math.max(0.25, ratio));
+    }
+  }
+
+  async function prepareBadgeImage(file) {
+    if (isAnimatedGif(file)) {
+      if (file.size > MAX_UPLOAD_BYTES) throw new Error('That GIF is larger than 25 MB.');
+      return readDataUrl(file);
+    }
+    if (file.size > MAX_UPLOAD_BYTES) throw new Error('That image is larger than 25 MB.');
+    const img = await fileToImage(file);
+    const side = Math.min(img.width, img.height);
+    const sx = (img.width - side) / 2;
+    const sy = (img.height - side) / 2;
+    let target = Math.min(256, side);
+    let out = '';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = target;
+      canvas.height = target;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, target, target);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, target, target);
+      const data = ctx.getImageData(0, 0, target, target);
+      stripBadgeBackground(data, target);
+      ctx.putImageData(data, 0, 0);
+      out = canvas.toDataURL('image/png');
+      if (out.length <= 512 * 1024) break;
+      target = Math.max(48, Math.round(target * 0.8));
+    }
+    if (out.length > 512 * 1024) throw new Error('That badge image is too large.');
+    return out;
+  }
 
   function readDataUrl(file) {
     return new Promise((resolve, reject) => {
@@ -840,6 +971,10 @@
     $('meName').textContent = state.name;
     if ($('sessionUser')) $('sessionUser').textContent = state.username;
     if ($('sessionUid')) $('sessionUid').textContent = (state.uid || '').toUpperCase();
+    /* The profile packet can land before the state packet; keep the Content
+       composer honest about who is signed in. */
+    if (String(state.username || '').trim().toLowerCase() === 'route') state.owner = true;
+    applyContentLock();
   }
 
   /* ───────────────────────────── screens ─────────────────────────────── */
@@ -5518,17 +5653,33 @@
   }
 
   /* Content is owner-curated: only @route may post, reply or edit. Everyone
-     else keeps the feed but loses the composer. */
+     else keeps the feed but loses the composer.
+
+     `state.owner` is the server's word, but a stale session or a state packet
+     that arrived before `applyProfile` ran could leave it false for the real
+     owner. Fall back to the handle we already know is ours so @route can never
+     be locked out of their own feed. */
+  const OWNER_HANDLE = 'route';
+  function isOwnerClient() {
+    if (state.owner) return true;
+    return String(state.username || '').trim().toLowerCase() === OWNER_HANDLE;
+  }
+
   function applyContentLock() {
     const composer = $('contentComposer');
     if (!composer) return;
-    const locked = !state.owner;
+    const locked = !isOwnerClient();
     composer.classList.toggle('is-locked', locked);
     if ($('contentComposerLock')) $('contentComposerLock').hidden = !locked;
     ['contentAttachBtn', 'contentPostBtn'].forEach((id) => {
       const btn = $(id);
       if (btn) btn.disabled = locked;
     });
+    const caption = $('contentCaption');
+    if (caption) {
+      caption.disabled = locked;
+      caption.readOnly = locked;
+    }
   }
 
   function buildContentCard(entry) {
@@ -5538,7 +5689,10 @@
 
     const media = document.createElement('div');
     media.className = 'contentcard__media';
-    if (entry.mediaKind === 'video') {
+    if (!entry.media) {
+      /* Text-only post: no media panel at all, just the caption and the foot. */
+      media.hidden = true;
+    } else if (entry.mediaKind === 'video') {
       const video = document.createElement('video');
       video.src = entry.media;
       video.controls = true;
@@ -5574,7 +5728,7 @@
     who.append(nm, meta);
     foot.append(av, who);
 
-    if (state.owner) {
+    if (isOwnerClient()) {
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'contentcard__del';
@@ -5592,6 +5746,12 @@
     }
 
     card.append(media, foot);
+    if (entry.caption) {
+      const cap = document.createElement('p');
+      cap.className = 'contentcard__caption';
+      cap.textContent = entry.caption;
+      card.insertBefore(cap, foot);
+    }
     return card;
   }
 
@@ -5637,17 +5797,20 @@
   }
 
   function postContent() {
-    if (!state.owner) {
+    if (!isOwnerClient()) {
       toast('Only @route can post in Content.', 'error');
       return;
     }
-    if (!pendingContentMedia) {
-      toast('Attach an image, GIF or video first.', 'error');
+    const captionEl = $('contentCaption');
+    const caption = captionEl ? captionEl.value.trim() : '';
+    if (!pendingContentMedia && !caption) {
+      toast('Write a caption or attach an image, GIF or video first.', 'error');
       return;
     }
     if (
       !send({
         t: 'content',
+        caption,
         media: pendingContentMedia,
         mediaKind: pendingContentKind,
         fileName: pendingContentName,
@@ -5656,6 +5819,7 @@
     )
       return;
     clearContentDraft();
+    if (captionEl) captionEl.value = '';
     toast('Posted to Content.');
   }
 
@@ -5718,6 +5882,14 @@
   });
   if ($('contentPreviewClear')) $('contentPreviewClear').addEventListener('click', clearContentDraft);
   if ($('contentPostBtn')) $('contentPostBtn').addEventListener('click', postContent);
+  if ($('contentCaption')) {
+    $('contentCaption').addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        event.preventDefault();
+        postContent();
+      }
+    });
+  }
 
   /* ── composer limits from admin settings ──────────────────────────────── */
 
@@ -6172,8 +6344,8 @@
       event.target.value = '';
       if (!file) return;
       try {
-        adminState.badgeImage = await prepareUpload(file, 128, true, 512 * 1024);
-        toast('Badge image ready.');
+        adminState.badgeImage = await prepareBadgeImage(file);
+        toast('Badge image ready — background removed.');
       } catch (err) {
         toast(err.message || 'That image could not be used.', 'error');
       }

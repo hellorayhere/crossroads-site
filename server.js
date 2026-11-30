@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.13.0';
+const BUILD = '7.14.0';
 
 const LIMITS = {
   username: 15,
@@ -238,7 +238,9 @@ function sanitizeState(target) {
     announcement: typeof target.settings.announcement === 'string' ? target.settings.announcement.slice(0, 200) : '',
   };
   target.admins = target.admins.filter((v) => typeof v === 'string');
-  target.content = target.content.filter((c) => c && c.id && c.uid && c.media);
+  /* A post is valid with a picture, a caption, or both. Requiring `media`
+   * here silently deleted every text-only post on the next save. */
+  target.content = target.content.filter((c) => c && c.id && c.uid && (c.media || c.caption));
 
   target.dms = target.dms.filter((m) => m && m.id && m.from && m.to);
   for (const key of Object.keys(target.blocks)) {
@@ -1914,14 +1916,40 @@ wss.on('connection', (ws) => {
         return;
       }
       const source = toBlobRef(typeof msg.media === 'string' ? msg.media : '');
+      const caption = clean(msg.caption, 600);
       let media = '';
       if (isDataMedia(source) && source.length <= LIMITS.media) {
         media = await storage.ingest(source);
       } else if (isBlobRef(source)) {
         media = source;
       }
+      /* A post is a caption, a picture, or both. Text-only posts are allowed
+       * so the owner can actually write in the feed, not just upload. */
+      if (!media && !caption) {
+        send(ws, { t: 'error', message: 'Write a caption or attach an image, GIF or video.' });
+        return;
+      }
       if (!media) {
-        send(ws, { t: 'error', message: 'Content posts need an image, GIF or video.' });
+        const entry = {
+          id: uid(),
+          uid: account.uid,
+          username: account.username,
+          name: account.displayName || account.username,
+          avatar: account.avatar || '',
+          avatarZoom: account.avatarZoom || 100,
+          avatarX: account.avatarX == null ? 50 : account.avatarX,
+          avatarY: account.avatarY == null ? 50 : account.avatarY,
+          media: '',
+          mediaKind: 'text',
+          caption,
+          fileName: '',
+          fileSize: 0,
+          at: Date.now(),
+        };
+        state.content.push(entry);
+        if (state.content.length > LIMITS.content) state.content = state.content.slice(-LIMITS.content);
+        persist();
+        broadcast({ t: 'content', entry: presentContent(entry) });
         return;
       }
       const kind = msg.mediaKind === 'video' ? 'video' : 'image';
@@ -1948,6 +1976,7 @@ wss.on('connection', (ws) => {
         avatarY: account.avatarY == null ? 50 : account.avatarY,
         media,
         mediaKind: kind,
+        caption,
         fileName: clean(msg.fileName, 120),
         fileSize: clampNum(msg.fileSize, 0, LIMITS.file, 0),
         at: Date.now(),

@@ -11,9 +11,9 @@
    the mark sits directly under the @handle and is large enough to read. */
 #profileCard .profilecard__top {
   align-items: flex-end;
-  gap: 22px;
-  padding: 0 34px;
-  margin-top: -34px;
+  gap: 20px;
+  padding: 0 30px;
+  margin-top: -40px;
 }
 
 #profileCard .profilecard__avatar {
@@ -31,8 +31,11 @@
   flex-direction: column;
   align-items: flex-start;
   flex-wrap: nowrap;
-  gap: 8px;
-  padding-bottom: 2px;
+  gap: 7px;
+  /* Lift the name row above the avatar's baseline and pull it in toward the
+     picture, so the identity reads as one block instead of drifting right. */
+  padding-bottom: 14px;
+  margin-left: -4px;
   min-width: 0;
 }
 
@@ -50,9 +53,9 @@
 #profileCard .profilecard__display,
 #profileCard .profilecard__handle {
   margin: 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
   letter-spacing: -0.015em;
   max-width: 100%;
   overflow: hidden;
@@ -78,7 +81,7 @@
 /* With no display name the handle stands alone, but keeps the same size so
    the line never jumps between members. */
 #profileCard .profilecard__handle.is-solo {
-  font-size: 22px;
+  font-size: 26px;
 }
 
 #profileCard .profilecard__badge {
@@ -744,14 +747,14 @@
 
 @media (max-width: 640px) {
   #profileCard .profilecard__top {
-    gap: 14px;
-    padding: 0 20px;
-    margin-top: -28px;
+    gap: 12px;
+    padding: 0 18px;
+    margin-top: -32px;
   }
 
   #profileCard .profilecard__display,
   #profileCard .profilecard__handle {
-    font-size: 17px;
+    font-size: 20px;
   }
 
   #profileCard .profilecard__avatar {
@@ -836,4 +839,195 @@
   flex: none;
   background: var(--accent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   8. Profile colour: nothing sits raw on the accent fill
+   The card interior is the member's colour, so every label, stat, badge and
+   button needs its own contrast-safe surface. Without these rules the stat
+   labels and the badge mark blended into the fill and looked like they were
+   overlapping the text.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.profilecard__card.has-accent .profilecard__names,
+.profilecard__card.has-accent .profilecard__ident {
+  color: var(--pc-ink, #fff);
+}
+
+.profilecard__card.has-accent .profilecard__display,
+.profilecard__card.has-accent .profilecard__handle,
+.profilecard__card.has-accent .profilecard__handle.is-solo {
+  color: var(--pc-ink, #fff);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.profilecard__card.has-accent .profilecard__handle {
+  color: var(--pc-ink-dim, rgba(255, 255, 255, 0.80));
+}
+
+.profilecard__card.has-accent .profilecard__stats {
+  background: transparent;
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+}
+
+.profilecard__card.has-accent .profilecard__stat {
+  background: var(--pc-surface-strong, rgba(0, 0, 0, 0.44));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+
+.profilecard__card.has-accent .profilecard__stat-k {
+  color: var(--pc-ink-dim, rgba(255, 255, 255, 0.80));
+}
+
+.profilecard__card.has-accent .profilecard__stat-v {
+  color: var(--pc-ink, #fff);
+}
+
+/* The badge mark keeps its own dark plate so a transparent badge picture is
+   still readable on a light accent. */
+.profilecard__card.has-accent .profilecard__badge .badge,
+#profileCard .profilecard__card.has-accent .profilecard__badge .badge {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02)),
+    rgba(10, 11, 13, 0.78);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #fff;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.profilecard__card.has-accent .profilecard__bio,
+.profilecard__card.has-accent .profilecard__note {
+  color: var(--pc-ink, #fff);
+  background: var(--pc-surface, rgba(0, 0, 0, 0.32));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+}
+
+.profilecard__card.has-accent .profilecard__actions .btn {
+  color: var(--pc-ink, #fff);
+}
+
+.profilecard__card.has-accent .profilecard__actions .btn--solid {
+  background: var(--pc-ink, #fff);
+  border-color: var(--pc-ink, #fff);
+  color: var(--pc-accent);
+}
+
+.profilecard__card.has-accent .profilecard__actions .btn--quiet {
+  background: var(--pc-surface-strong, rgba(0, 0, 0, 0.44));
+  border-color: var(--pc-line, rgba(255, 255, 255, 0.24));
+  color: var(--pc-ink, #fff);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   9. Content composer caption
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.contentcomposer__captionwrap {
+  display: block;
+  margin: 0 0 12px;
+}
+
+.contentcomposer__captionlabel {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.contentcomposer__caption {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  max-height: 180px;
+  padding: 12px 14px;
+  resize: vertical;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.contentcomposer__caption::placeholder {
+  color: var(--text-4);
+}
+
+.contentcomposer__caption:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.contentcomposer.is-locked .contentcomposer__captionwrap {
+  display: none;
+}
+
+.contentcard__caption {
+  margin: 0;
+  padding: 12px 16px 0;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A text-only post has no media panel, so give the card a little breathing
+   room at the top instead of a hairline gap. */
+.contentcard:not(:has(.contentcard__media img, .contentcard__media video)) .contentcard__caption {
+  padding-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .contentcomposer__caption {
+    min-height: 54px;
+    font-size: 13px;
+  }
+}
+
+/* Text-only posts should hug their content instead of stretching to the
+   height of the picture cards beside them. */
+.contentcard:not(:has(.contentcard__media:not([hidden]))) {
+  align-self: start;
+}
+
+/* v7.7 paints the stat tiles as dark glass. That is the right idea, but its
+   labels used --text-4, which is nearly invisible on the tinted glass. Keep
+   the glass, lift the label to a readable white. */
+#profileCard .profilecard__card.has-accent .profilecard__stat-k {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__stat-v {
+  color: #fff;
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__stat {
+  color: #fff;
+}
+
+/* The name row sits directly on the accent fill, so it gets a shadow instead
+   of a plate; a plate here would look like a second banner. */
+#profileCard .profilecard__card.has-accent .profilecard__display {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+#profileCard .profilecard__card.has-accent .profilecard__handle {
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+/* `display: block` on the media panel beats the [hidden] attribute, which
+   would leave a black 4:3 hole in a text-only post. */
+.contentcard__media[hidden] {
+  display: none;
 }
