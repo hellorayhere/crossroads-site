@@ -1523,3 +1523,20 @@ body.is-zooming { overflow: hidden; }
   .typing { animation: none; }
   .typing__dots i { animation: none; opacity: 0.6; }
 }
+
+/* ───────────────────────── 20. Mini profile: no rule under the stats ─────────────────────────
+   The action bar carried a 1px top border to separate the bottom third of the
+   card. Because the bar starts immediately after the Member since / Member ID
+   tiles, that border read as a pale line running underneath them. The tiles
+   already have their own edges and the buttons are clearly a different shape,
+   so the rule is not doing any work — it goes. The space it occupied is kept
+   as plain padding so the buttons do not crowd the tiles. */
+
+#profileCard .profilecard__actions,
+.profilecard__card .profilecard__actions {
+  border-top: 0 !important;
+}
+
+#profileCard .profilecard__actions {
+  padding-top: 22px;
+}
