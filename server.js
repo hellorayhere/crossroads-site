@@ -14,7 +14,8 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.23.0';
+const BUILD = '7.24.0';
+const STARTED_AT = Date.now();
 
 const LIMITS = {
   username: 15,
@@ -22,7 +23,7 @@ const LIMITS = {
   password: 72,
   text: 50,
   dm: 50,
-  bio: 50,
+  bio: 85,
   doxTitle: 80,
   doxBody: 6000,
   avatar: 25 * 1024 * 1024,
@@ -48,6 +49,7 @@ const TOMBSTONE_MS = 2 * 60 * 1000;
 
 const THEMES = ['ember', 'black', 'midnight', 'forest', 'violet'];
 const DEFAULT_THEME = 'ember';
+const STATUSES = ['online', 'idle', 'dnd', 'offline'];
 
 /* --------------------------------------------------------------- admin --
  * The owner (the @route account) is always an admin. Everyone else gets in
@@ -452,6 +454,8 @@ function publicProfile(account) {
     bgX: account.bgX == null ? 50 : account.bgX,
     bgY: account.bgY == null ? 50 : account.bgY,
     createdAt: account.createdAt || 0,
+    status: STATUSES.includes(account.status) ? account.status : 'online',
+    device: account.device === 'mobile' ? 'mobile' : (account.device === 'desktop' ? 'desktop' : ''),
     completenessHidden: Boolean(account.completenessHidden),
     badge: badgeOf(account.uid),
     owner: isOwner(account),
@@ -531,6 +535,8 @@ function online() {
         bannerY: acc.bannerY == null ? 50 : acc.bannerY,
         accent: accentOf(acc),
         createdAt: acc.createdAt || 0,
+        status: STATUSES.includes(acc.status) ? acc.status : 'online',
+        device: acc.device === 'mobile' ? 'mobile' : (acc.device === 'desktop' ? 'desktop' : ''),
         badge: badgeOf(acc.uid),
         owner: isOwner(acc),
         admin: isAdmin(acc),
@@ -687,6 +693,8 @@ function snapshot(account) {
     friends: account ? friendsOf(account) : {},
     dmPrefs: dmPrefsOf(account),
     hidden: Boolean(account && account.hidden),
+    status: account && STATUSES.includes(account.status) ? account.status : 'online',
+    device: account ? (account.device === 'mobile' ? 'mobile' : (account.device === 'desktop' ? 'desktop' : '')) : '',
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
     webhooks: hooks,
@@ -717,6 +725,10 @@ function adminSnapshot(account) {
       avatar: storage.present(a.avatar || ''),
       createdAt: a.createdAt || 0,
       online: onlineSet.has(a.uid),
+      status: STATUSES.includes(a.status) ? a.status : 'online',
+      device: a.device === 'mobile' ? 'mobile' : (a.device === 'desktop' ? 'desktop' : ''),
+      hidden: Boolean(a.hidden),
+      bio: a.bio || '',
       banned: Boolean(state.banned[a.uid]),
       banReason: (state.banned[a.uid] || {}).reason || '',
       muted: Boolean(state.muted[a.uid]),
@@ -730,6 +742,28 @@ function adminSnapshot(account) {
     t: 'admin-data',
     you: { uid: account.uid, username: account.username, owner: isOwner(account) },
     users,
+    stats: {
+      users: users.length,
+      online: onlineSet.size,
+      hidden: users.filter((u) => u.hidden).length,
+      admins: users.filter((u) => u.admin).length,
+      banned: Object.keys(state.banned || {}).length,
+      muted: Object.keys(state.muted || {}).length,
+      messages: state.messages.length,
+      content: state.content.length,
+      doxes: state.doxes.length,
+      badges: Object.keys(state.badges || {}).length,
+      accountsToday: users.filter((u) => u.createdAt && Date.now() - u.createdAt < 86400000).length,
+      accountsWeek: users.filter((u) => u.createdAt && Date.now() - u.createdAt < 604800000).length,
+    },
+    server: {
+      build: BUILD,
+      node: process.version,
+      uptime: Math.round(process.uptime()),
+      memory: Math.round(process.memoryUsage().rss / 1048576),
+      sockets: sockets.size,
+      startedAt: STARTED_AT,
+    },
     messages: state.messages.slice(-LIMITS.messages).map(presentMessage),
     content: state.content.slice(-LIMITS.content).map(presentContent),
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
@@ -857,6 +891,8 @@ app.post('/api/register', async (req, res) => {
     theme: THEMES.includes(body.theme) ? body.theme : DEFAULT_THEME,
     accent: ACCENT_RE.test(body.accent || '') ? String(body.accent) : '',
     hidden: false,
+    status: 'online',
+    device: '',
     friends: {},
     background: '',
     bgZoom: 100,
@@ -1388,6 +1424,20 @@ wss.on('connection', (ws) => {
       state.accounts[usernameKey(account.username)] = account;
       persist();
       send(ws, { t: 'presence-pref', hidden: account.hidden });
+      broadcast({ t: 'presence', online: online() });
+      return;
+    }
+
+    /* ---- presence status (online / idle / dnd / offline) ---- */
+    if (msg.t === 'status-pref') {
+      const status = STATUSES.includes(msg.status) ? msg.status : 'online';
+      account.status = status;
+      if (msg.device === 'mobile' || msg.device === 'desktop' || msg.device === '') {
+        account.device = msg.device;
+      }
+      state.accounts[usernameKey(account.username)] = account;
+      persist();
+      send(ws, { t: 'status-pref', status: account.status, device: account.device });
       broadcast({ t: 'presence', online: online() });
       return;
     }

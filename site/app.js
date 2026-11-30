@@ -14,6 +14,83 @@
 
   const $ = (id) => document.getElementById(id);
 
+  /* ───────────────────────────── presence status ───────────────────────────── */
+  const STATUS_META = {
+    online: { label: 'Online', icon: 'img/online.png' },
+    idle: { label: 'Idle', icon: 'img/idle.png' },
+    dnd: { label: 'Do not disturb', icon: 'img/do_not_disturb.png' },
+    offline: { label: 'Offline', icon: 'img/offline.png' },
+  };
+  const DEVICE_META = {
+    desktop: { label: 'On desktop', icon: 'img/dnd_desktop.png' },
+    mobile: { label: 'On mobile', icon: 'img/dnd_mobile.png' },
+  };
+  const LS_STATUS = 'crossroads.status';
+  const LS_WEBHOOK = 'crossroads.webhooksOpen';
+
+  function applyWebhookOpen(open) {
+    const body = $('webhookBody');
+    if (!body) return;
+    body.hidden = !open;
+    const btn = $('webhookToggle');
+    if (btn) {
+      btn.textContent = open ? 'Hide' : 'Show';
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  }
+
+  function restoreWebhookOpen() {
+    let open = true;
+    try {
+      const saved = localStorage.getItem(LS_WEBHOOK);
+      if (saved === '0') open = false;
+      else if (saved === '1') open = true;
+    } catch (_) {}
+    applyWebhookOpen(open);
+  }
+
+  function detectDevice() {
+    const ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPod|iPad|Mobile|Windows Phone|BlackBerry|Opera Mini|IEMobile|Silk/i.test(ua)) return 'mobile';
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const narrow = Math.min(window.innerWidth || 0, window.innerHeight || 0) < 820;
+    return coarse && narrow ? 'mobile' : 'desktop';
+  }
+
+  function statusIcon(status) {
+    return (STATUS_META[status] || STATUS_META.online).icon;
+  }
+
+  function paintStatus(el, status) {
+    if (!el) return;
+    const s = STATUS_META[status] ? status : 'online';
+    el.setAttribute('data-status', s);
+    el.style.backgroundImage = `url("${STATUS_META[s].icon}")`;
+    el.title = STATUS_META[s].label;
+  }
+
+  function paintPreviewStatus(status) {
+    const el = $('ppStatus');
+    if (!el) return;
+    const s = STATUS_META[status] ? status : 'online';
+    el.textContent = '\u25cf ' + STATUS_META[s].label;
+    el.setAttribute('data-status', s);
+  }
+
+  function deviceBadge(device) {
+    const span = document.createElement('span');
+    const kind = DEVICE_META[device] ? device : '';
+    span.className = 'devicebadge' + (kind ? ' devicebadge--' + kind : '');
+    if (kind) {
+      span.style.backgroundImage = `url("${DEVICE_META[kind].icon}")`;
+      span.title = DEVICE_META[kind].label;
+      span.setAttribute('aria-label', DEVICE_META[kind].label);
+    } else {
+      span.hidden = true;
+    }
+    return span;
+  }
+
   /* ─────────────────────────────── state ─────────────────────────────── */
 
   const state = {
@@ -52,6 +129,8 @@
     admin: false,
     owner: false,
     hidden: false,
+    status: 'online',
+    device: '',
     ready: false,
   };
 
@@ -97,7 +176,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.23.0';
+  const BUILD_VERSION = '7.24.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -496,6 +575,62 @@
 
   /* ─────────────────────────── connection ────────────────────────────── */
 
+  function loadLocalStatus() {
+    try {
+      const saved = localStorage.getItem(LS_STATUS);
+      if (STATUS_META[saved]) state.status = saved;
+    } catch (_) {}
+    state.device = detectDevice();
+    paintStatus($('meStatus'), state.status);
+    paintStatus($('statusBtnIcon'), state.status);
+    const label = $('statusBtnLabel');
+    if (label) label.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
+    syncStatusMenu();
+    const dev = $('statusDevice');
+    if (dev) {
+      const kind = DEVICE_META[state.device] ? state.device : '';
+      dev.textContent = kind ? DEVICE_META[kind].label : '';
+      dev.className = 'statuspick__device' + (kind ? ' statuspick__device--' + kind : '');
+      if (kind) dev.style.backgroundImage = `url("${DEVICE_META[kind].icon}")`;
+    }
+  }
+
+  function syncStatusMenu() {
+    const menu = $('statusMenu');
+    if (!menu) return;
+    menu.querySelectorAll('[data-status]').forEach((li) => {
+      const on = li.getAttribute('data-status') === state.status;
+      li.classList.toggle('is-active', on);
+      li.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function setStatus(status, opts) {
+    const s = STATUS_META[status] ? status : 'online';
+    state.status = s;
+    try { localStorage.setItem(LS_STATUS, s); } catch (_) {}
+    paintStatus($('meStatus'), s);
+    paintStatus($('statusBtnIcon'), s);
+    paintPreviewStatus(s);
+    const label = $('statusBtnLabel');
+    if (label) label.textContent = STATUS_META[s].label;
+    syncStatusMenu();
+    sendStatus(s, state.device || detectDevice());
+    if (!opts || opts.toast !== false) toast(`Status set to ${STATUS_META[s].label}.`, 'ok');
+    if (!$('profileCard').hidden && profileCardUid === state.uid) renderProfileCard({ ...state });
+  }
+
+  function sendStatus(status, device) {
+    const payload = { t: 'status-pref', status, device: device || '' };
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    pendingPrefs.status = payload;
+    connect();
+    return false;
+  }
+
   function connect() {
     clearTimeout(reconnectTimer);
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -506,6 +641,10 @@
     ws.addEventListener('open', () => {
       retry = 0;
       ws.send(JSON.stringify({ t: 'init', token: localStorage.getItem(LS_TOKEN) || '' }));
+      /* Announce which kind of device this session is on, and re-assert the
+         status the user picked so it survives reconnects. */
+      state.device = detectDevice();
+      ws.send(JSON.stringify({ t: 'status-pref', status: state.status || 'online', device: state.device }));
       /* Anything the user changed while the socket was down is replayed here,
          so a reset or a toggle can never be silently dropped. */
       flushPendingPrefs();
@@ -549,7 +688,7 @@
      remember the intent and replay it on the next `open` — otherwise the server
      keeps the old values and pushes them back, which looks like the setting
      "reverting" on its own. */
-  const pendingPrefs = { presence: null, dm: {} };
+  const pendingPrefs = { presence: null, dm: {}, status: null };
 
   function flushPendingPrefs() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -557,6 +696,11 @@
       const hidden = pendingPrefs.presence;
       pendingPrefs.presence = null;
       ws.send(JSON.stringify({ t: 'presence-pref', hidden }));
+    }
+    if (pendingPrefs.status) {
+      const payload = pendingPrefs.status;
+      pendingPrefs.status = null;
+      ws.send(JSON.stringify(payload));
     }
     const dmKeys = Object.keys(pendingPrefs.dm);
     if (dmKeys.length) {
@@ -574,6 +718,8 @@
     }
     if (payload.t === 'presence-pref') {
       pendingPrefs.presence = Boolean(payload.hidden);
+    } else if (payload.t === 'status-pref') {
+      pendingPrefs.status = { t: 'status-pref', status: payload.status, device: payload.device };
     } else if (payload.t === 'dm-prefs') {
       ['requests', 'receipts', 'sounds', 'embeds', 'media'].forEach((key) => {
         if (typeof payload[key] === 'boolean') pendingPrefs.dm[key] = payload[key];
@@ -706,6 +852,17 @@
           syncPrefSwitches();
         }
         if (msg.you) applyProfile(msg.you);
+        if (STATUS_META[msg.status]) {
+          state.status = msg.status;
+          try { localStorage.setItem(LS_STATUS, msg.status); } catch (_) {}
+        }
+        if (msg.device) state.device = msg.device;
+        paintStatus($('meStatus'), state.status);
+        paintStatus($('statusBtnIcon'), state.status);
+        paintPreviewStatus(state.status);
+        const statusLabel = $('statusBtnLabel');
+        if (statusLabel) statusLabel.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
+        syncStatusMenu();
         state.messages.forEach((m) => {
           if (m.deleted && m.deletedAt) scheduleRemoval(m.id, m.deletedAt);
         });
@@ -782,6 +939,22 @@
         state.hidden = Boolean(msg.hidden);
         prefs.hidden = state.hidden;
         syncPrefSwitches();
+        break;
+      }
+
+      case 'status-pref': {
+        if (pendingPrefs.status) break;
+        if (STATUS_META[msg.status]) {
+          state.status = msg.status;
+          try { localStorage.setItem(LS_STATUS, msg.status); } catch (_) {}
+        }
+        if (msg.device) state.device = msg.device;
+        paintStatus($('meStatus'), state.status);
+        paintStatus($('statusBtnIcon'), state.status);
+        paintPreviewStatus(state.status);
+        const lbl = $('statusBtnLabel');
+        if (lbl) lbl.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
+        syncStatusMenu();
         break;
       }
 
@@ -1058,6 +1231,8 @@
     state.bannerY = profile.bannerY == null ? 50 : profile.bannerY;
     if (profile.createdAt) state.createdAt = profile.createdAt;
     state.completenessHidden = Boolean(profile.completenessHidden);
+    if (STATUS_META[profile.status]) state.status = profile.status;
+    if (profile.device) state.device = profile.device;
 
     applyTheme(state.theme, false);
     applyAccent(state.accent);
@@ -1214,7 +1389,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      const src = await prepareUpload(file, 720, false, 900 * 1024);
+      const src = await prepareUpload(file, 1080, false, 1200 * 1024);
       /* Frame first, upload second. Nothing is committed until Apply. */
       openEditor({
         src,
@@ -2133,7 +2308,7 @@
           pendingFileName = file.name;
           pendingFileSize = file.size;
         } else if (file.type.startsWith('image/')) {
-          pendingMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
+          pendingMedia = await prepareUpload(file, 1920, false, 1500 * 1024);
           pendingMediaKind = 'image';
           pendingFileName = file.name;
           pendingFileSize = file.size;
@@ -2189,8 +2364,10 @@
       name.className = 'person__name';
       name.textContent = u.name;
       const dot = document.createElement('span');
-      dot.className = 'person__dot';
-      li.append(av, name, dot);
+      dot.className = 'person__dot person__dot--status';
+      paintStatus(dot, u.status || 'online');
+      const dev = deviceBadge(u.device);
+      li.append(av, name, dev, dot);
       li.addEventListener('click', () => openProfileCard(u));
       list.appendChild(li);
     });
@@ -2221,6 +2398,8 @@
       const meta = document.createElement('div');
       meta.className = 'member__meta';
       meta.textContent = '@' + u.username;
+      const dev = deviceBadge(u.device);
+      if (!dev.hidden) meta.appendChild(dev);
       if (u.uid === state.uid) {
         const you = document.createElement('span');
         you.className = 'member__you';
@@ -2229,7 +2408,8 @@
       }
       info.append(name, meta);
       const dot = document.createElement('span');
-      dot.className = 'person__dot';
+      dot.className = 'person__dot person__dot--status';
+      paintStatus(dot, u.status || 'online');
       card.append(av, info, dot);
       card.addEventListener('click', () => openProfileCard(u));
       list.appendChild(card);
@@ -3476,7 +3656,7 @@
           pendingDmFileName = file.name;
           pendingDmFileSize = file.size;
         } else if (file.type.startsWith('image/')) {
-          pendingDmMedia = await prepareUpload(file, 1200, false, 1100 * 1024);
+          pendingDmMedia = await prepareUpload(file, 1920, false, 1500 * 1024);
           pendingDmMediaKind = 'image';
           pendingDmFileName = file.name;
           pendingDmFileSize = file.size;
@@ -3725,7 +3905,7 @@
     settingsBio.value = state.bio || '';
     $('settingsCount').textContent = `${state.username.length} / 15`;
     $('settingsDisplayCount').textContent = `${state.displayName.length} / 10`;
-    $('settingsBioCount').textContent = `${(state.bio || '').length} / 50`;
+    $('settingsBioCount').textContent = `${(state.bio || '').length} / 85`;
     draftAvatar = state.avatar;
     draftFrame = { zoom: state.avatarZoom, x: state.avatarX, y: state.avatarY };
     draftBanner = state.banner || '';
@@ -3861,7 +4041,7 @@
   });
 
   settingsBio.addEventListener('input', () => {
-    $('settingsBioCount').textContent = `${settingsBio.value.length} / 50`;
+    $('settingsBioCount').textContent = `${settingsBio.value.length} / 85`;
     $('profileSaved').textContent = 'Unsaved';
     updateProfilePreview();
   });
@@ -3872,7 +4052,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      const src = await prepareUpload(file, 720, false, 900 * 1024);
+      const src = await prepareUpload(file, 1080, false, 1200 * 1024);
       openEditor({
         src,
         title: 'Scale your profile picture',
@@ -4511,6 +4691,21 @@
       if (badgeEl) badgeSlot.appendChild(badgeEl);
     }
 
+    const statusVal = isSelf ? state.status : (merged.status || 'online');
+    const deviceVal = isSelf ? state.device : merged.device;
+    paintStatus($('pcStatus'), statusVal);
+    const devSlot = $('pcDevice');
+    if (devSlot) {
+      const kind = DEVICE_META[deviceVal] ? deviceVal : '';
+      devSlot.hidden = !kind;
+      devSlot.className = 'profilecard__device' + (kind ? ' profilecard__device--' + kind : '');
+      if (kind) {
+        devSlot.style.backgroundImage = `url("${DEVICE_META[kind].icon}")`;
+        devSlot.title = DEVICE_META[kind].label;
+        devSlot.setAttribute('aria-label', DEVICE_META[kind].label);
+      }
+    }
+
     paintAvatar($('pcAvatar'), merged.avatar || '', display || username || '?', {
       zoom: merged.avatarZoom,
       x: merged.avatarX,
@@ -5057,6 +5252,9 @@
     img.style.transform = `scale(${f.zoom / 100})`;
     $('editorZoomVal').textContent = `${Math.round(f.zoom)}%`;
     $('editorZoom').value = String(Math.round(f.zoom));
+    document.querySelectorAll('#editorPresets [data-zoom]').forEach((b) => {
+      b.classList.toggle('is-active', Number(b.dataset.zoom) === Math.round(f.zoom));
+    });
   }
 
   function openEditor(opts) {
@@ -5098,6 +5296,31 @@
     editorCtx.frame.zoom = Number($('editorZoom').value) || 100;
     paintEditor();
   });
+
+  function nudgeZoom(delta) {
+    if (!editorCtx) return;
+    editorCtx.frame.zoom = Math.min(400, Math.max(100, Math.round(editorCtx.frame.zoom + delta)));
+    paintEditor();
+  }
+
+  if ($('editorZoomIn')) $('editorZoomIn').addEventListener('click', () => nudgeZoom(10));
+  if ($('editorZoomOut')) $('editorZoomOut').addEventListener('click', () => nudgeZoom(-10));
+
+  if ($('editorPresets')) {
+    $('editorPresets').addEventListener('click', (event) => {
+      const btn = event.target.closest('button');
+      if (!btn || !editorCtx) return;
+      if (btn.dataset.zoom) {
+        editorCtx.frame.zoom = Math.min(400, Math.max(100, Number(btn.dataset.zoom) || 100));
+      } else if (btn.dataset.fit) {
+        editorCtx.frame = { zoom: 100, x: 50, y: 50 };
+      } else if (btn.dataset.center) {
+        editorCtx.frame.x = 50;
+        editorCtx.frame.y = 50;
+      }
+      paintEditor();
+    });
+  }
 
   $('editorApply').addEventListener('click', () => {
     if (!editorCtx) return;
@@ -5146,7 +5369,7 @@
       if (!editorCtx) return;
       event.preventDefault();
       const next = editorCtx.frame.zoom + (event.deltaY < 0 ? 6 : -6);
-      editorCtx.frame.zoom = Math.min(300, Math.max(100, next));
+      editorCtx.frame.zoom = Math.min(400, Math.max(100, next));
       paintEditor();
     },
     { passive: false }
@@ -5184,7 +5407,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      const data = await prepareUpload(file, 2000, false, 8 * 1024 * 1024);
+      const data = await prepareUpload(file, 1920, false, 8 * 1024 * 1024);
       openEditor({
         src: data,
         wide: true,
@@ -5459,7 +5682,7 @@
     event.target.value = '';
     if (!file) return;
     try {
-      const data = await prepareUpload(file, 2560, false, 14 * 1024 * 1024);
+      const data = await prepareUpload(file, 1920, false, 14 * 1024 * 1024);
       openEditor({
         src: data,
         wide: true,
@@ -5730,9 +5953,8 @@
   $('webhookToggle').addEventListener('click', () => {
     const body = $('webhookBody');
     const open = body.hidden;
-    body.hidden = !open;
-    $('webhookToggle').textContent = open ? 'Hide' : 'Show';
-    $('webhookToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+    applyWebhookOpen(open);
+    try { localStorage.setItem(LS_WEBHOOK, open ? '1' : '0'); } catch (_) {}
   });
 
   $('webhookCopySample').addEventListener('click', async () => {
@@ -5740,6 +5962,42 @@
     toast(ok ? 'Sample copied.' : 'Select the sample and copy it manually.', ok ? undefined : 'error');
   });
 
+  /* ───────────────────────────── status picker ───────────────────────────── */
+
+  if ($('statusBtn')) {
+    $('statusBtn').addEventListener('click', (event) => {
+      event.stopPropagation();
+      const menu = $('statusMenu');
+      const open = menu.hidden;
+      menu.hidden = !open;
+      $('statusBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+
+  if ($('statusMenu')) {
+    $('statusMenu').addEventListener('click', (event) => {
+      const li = event.target.closest('[data-status]');
+      if (!li) return;
+      setStatus(li.getAttribute('data-status'));
+      $('statusMenu').hidden = true;
+      $('statusBtn').setAttribute('aria-expanded', 'false');
+    });
+    $('statusMenu').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const li = event.target.closest('[data-status]');
+      if (!li) return;
+      event.preventDefault();
+      setStatus(li.getAttribute('data-status'));
+      $('statusMenu').hidden = true;
+      $('statusBtn').setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    if (!$('statusPick') || $('statusPick').contains(event.target)) return;
+    if ($('statusMenu')) $('statusMenu').hidden = true;
+    if ($('statusBtn')) $('statusBtn').setAttribute('aria-expanded', 'false');
+  });
 
   /* ───────────────────────────────── boot ────────────────────────────── */
 
@@ -6080,7 +6338,7 @@
           pendingContentKind = 'gif';
         } else if (file.type.startsWith('image/')) {
           if (file.size > MAX_UPLOAD_BYTES) throw new Error('That image is larger than 25 MB.');
-          pendingContentMedia = await prepareUpload(file, 1600, false, 1400 * 1024);
+          pendingContentMedia = await prepareUpload(file, 1920, false, 1500 * 1024);
           pendingContentKind = 'image';
         } else if (file.type.startsWith('video/')) {
           if (file.size > MAX_FILE_BYTES) throw new Error('That video is larger than 250 MB.');
@@ -6192,15 +6450,25 @@
     const info = el('div', 'adminrow__info');
     const top = el('div', 'adminrow__top');
     top.appendChild(el('span', 'adminrow__handle', '@' + user.username));
+    const st = el('span', 'adminrow__status');
+    paintStatus(st, user.status || 'online');
+    top.appendChild(st);
+    const dev = deviceBadge(user.device);
+    if (!dev.hidden) top.appendChild(dev);
     if (user.displayName) top.appendChild(el('span', 'adminrow__display', user.displayName));
     if (user.owner) top.appendChild(el('span', 'adminflag adminflag--owner', 'OWNER'));
     if (user.admin && !user.owner) top.appendChild(el('span', 'adminflag', 'ADMIN'));
     if (user.banned) top.appendChild(el('span', 'adminflag adminflag--bad', 'BANNED'));
     if (user.muted) top.appendChild(el('span', 'adminflag adminflag--warn', 'MUTED'));
+    if (user.hidden) top.appendChild(el('span', 'adminflag adminflag--warn', 'HIDDEN'));
     if (user.online) top.appendChild(el('span', 'adminflag adminflag--ok', 'ONLINE'));
     if (user.badge) top.appendChild(el('span', 'adminflag', user.badge.name));
     info.appendChild(top);
-    info.appendChild(el('span', 'adminrow__meta', user.uid.toUpperCase() + (user.banReason ? ' · ' + user.banReason : '')));
+    const metaBits = [user.uid.toUpperCase()];
+    if (user.createdAt) metaBits.push('joined ' + dateOf(user.createdAt));
+    if (user.banReason) metaBits.push(user.banReason);
+    info.appendChild(el('span', 'adminrow__meta', metaBits.join(' · ')));
+    if (user.bio) info.appendChild(el('span', 'adminrow__bio', '“' + user.bio + '”'));
 
     const acts = el('div', 'adminrow__acts');
     const mk = (label, cls, fn, disabled) => {
@@ -6258,10 +6526,38 @@
       adminStatMessages: counts.messages,
       adminStatContent: counts.content,
       adminStatBadges: counts.badges,
+      adminStatOnline: (data.stats && data.stats.online) || 0,
+      adminStatBanned: (data.stats && data.stats.banned) || 0,
+      adminStatMuted: (data.stats && data.stats.muted) || 0,
+      adminStatDoxes: (data.stats && data.stats.doxes) || 0,
     };
     Object.keys(statMap).forEach((id) => {
       if ($(id)) $(id).textContent = String(statMap[id]);
     });
+
+    /* Server health strip */
+    const health = $('adminHealth');
+    if (health) {
+      health.textContent = '';
+      const srv = data.server || {};
+      const stats = data.stats || {};
+      const chip = (k, v, cls) => {
+        const c = el('span', 'admin__health-chip' + (cls ? ' ' + cls : ''));
+        c.appendChild(el('span', 'admin__health-k', k));
+        c.appendChild(el('b', 'admin__health-v', String(v)));
+        return c;
+      };
+      const up = Number(srv.uptime) || 0;
+      const upText = up >= 3600 ? `${Math.floor(up / 3600)}h ${Math.floor((up % 3600) / 60)}m` : `${Math.floor(up / 60)}m ${up % 60}s`;
+      health.appendChild(chip('Build', srv.build || '—'));
+      health.appendChild(chip('Uptime', upText));
+      health.appendChild(chip('Memory', (srv.memory || 0) + ' MB'));
+      health.appendChild(chip('Sockets', srv.sockets || 0));
+      health.appendChild(chip('Node', srv.node || '—'));
+      health.appendChild(chip('New today', stats.accountsToday || 0, 'admin__health-chip--ok'));
+      health.appendChild(chip('New this week', stats.accountsWeek || 0, 'admin__health-chip--ok'));
+      health.appendChild(chip('Hidden', stats.hidden || 0));
+    }
     document.querySelectorAll('[data-admin-count]').forEach((node) => {
       const key = node.dataset.adminCount;
       node.textContent = counts[key] == null ? '' : String(counts[key]);
@@ -6616,6 +6912,8 @@
 
   function boot() {
     loadPrefs();
+    loadLocalStatus();
+    restoreWebhookOpen();
     startUpdateWatch();
 
     /* no native context menu anywhere in the console */

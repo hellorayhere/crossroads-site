@@ -1,0 +1,315 @@
+/* ============================================================================
+   v7.13 — presence status, device badges, circular mini-profile avatar,
+   richer image editor, and an upgraded admin console.
+   ========================================================================== */
+
+/* ── shared status icon ──────────────────────────────────────────────────── */
+[data-status] {
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+
+/* The little dot on the "Open settings" button now shows the chosen status. */
+.me__status {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: transparent;
+  background-size: cover;
+  border: 2px solid var(--bg, #0b0c0e);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.18);
+}
+.me__status[data-status='online'] { box-shadow: 0 0 0 2px rgba(63, 185, 120, 0.28); }
+.me__status[data-status='idle'] { box-shadow: 0 0 0 2px rgba(224, 173, 60, 0.28); }
+.me__status[data-status='dnd'] { box-shadow: 0 0 0 2px rgba(226, 76, 76, 0.30); }
+.me__status[data-status='offline'] { box-shadow: none; }
+
+/* Status icons in the online list / members list. */
+.person__dot--status {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  border-radius: 50%;
+  background-color: transparent;
+  background-size: cover;
+  box-shadow: none;
+}
+
+/* ── device badge beside a username ──────────────────────────────────────── */
+.devicebadge {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  border-radius: 4px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  flex: 0 0 auto;
+  opacity: 0.92;
+}
+.devicebadge[hidden] { display: none; }
+.person .devicebadge { margin-left: 5px; }
+.member__meta .devicebadge { margin-left: 6px; }
+
+/* ── status picker under the members list ────────────────────────────────── */
+.statuspick {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+}
+.statuspick__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.statuspick__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3, #9aa0a6);
+}
+.statuspick__device {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 20px;
+  min-height: 16px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3, #9aa0a6);
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 15px 15px;
+}
+.statuspick__control { position: relative; }
+.statuspick__btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  color: var(--text, #f2f3f5);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.statuspick__btn:hover { border-color: var(--line-strong, rgba(255, 255, 255, 0.2)); background: var(--surface-3, rgba(255, 255, 255, 0.07)); }
+.statuspick__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background-size: cover;
+  flex: 0 0 auto;
+}
+.statuspick__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.statuspick__now { font-size: 14px; font-weight: 700; }
+.statuspick__hint { font-size: 11px; color: var(--text-3, #9aa0a6); }
+.statuspick__chev { display: inline-flex; width: 16px; height: 16px; color: var(--text-3, #9aa0a6); transition: transform 0.18s ease; }
+.statuspick__chev svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.statuspick__btn[aria-expanded='true'] .statuspick__chev { transform: rotate(180deg); }
+
+.statusmenu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--menu-bg, #17181c);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  z-index: 60;
+}
+.statusmenu[hidden] { display: none; }
+.statusmenu li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  outline: none;
+}
+.statusmenu li:hover,
+.statusmenu li:focus-visible { background: var(--surface-3, rgba(255, 255, 255, 0.07)); }
+.statusmenu li.is-active { background: rgba(255, 255, 255, 0.08); }
+.statusmenu__icon { width: 22px; height: 22px; border-radius: 50%; background-size: cover; flex: 0 0 auto; }
+.statusmenu__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.statusmenu__text strong { font-size: 13px; font-weight: 700; color: var(--text, #f2f3f5); }
+.statusmenu__text em { font-style: normal; font-size: 11px; color: var(--text-3, #9aa0a6); }
+.statusmenu__check { opacity: 0; color: var(--ok, #5ac57e); font-size: 13px; font-weight: 700; }
+.statusmenu li.is-active .statusmenu__check { opacity: 1; }
+
+/* ── circular mini-profile avatar + status badge on its edge ─────────────── */
+.profilecard__avatarwrap {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+#profileCard .profilecard__avatar,
+.profilecard__avatar {
+  border-radius: 50% !important;
+}
+.profilecard__status {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background-size: cover;
+  background-color: var(--pc-bg, #14110f);
+  border: 3px solid var(--pc-bg, #14110f);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.profilecard__device {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  border-radius: 4px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.profilecard__device[hidden] { display: none; }
+
+/* ── image editor: richer scaling controls ───────────────────────────────── */
+.editor__tools { display: flex; flex-direction: column; gap: 12px; }
+.editor__zoombar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.editor__zoombar > input[type='range'] { flex: 1 1 auto; }
+.editor__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  color: var(--text, #f2f3f5);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.editor__step:hover { background: var(--surface-3, rgba(255, 255, 255, 0.1)); border-color: var(--line-strong, rgba(255, 255, 255, 0.22)); }
+.editor__step svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.editor__zoomval {
+  min-width: 46px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text, #f2f3f5);
+}
+.editor__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.editor__preset {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  color: var(--text-2, #c9ccd1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.editor__preset:hover { background: var(--surface-3, rgba(255, 255, 255, 0.09)); color: var(--text, #f2f3f5); }
+.editor__preset.is-active {
+  background: var(--accent, #d97a4a);
+  border-color: transparent;
+  color: #14110f;
+}
+.editor__preset--alt { border-style: dashed; }
+.editor__preset-sep { width: 1px; height: 18px; background: var(--line, rgba(255, 255, 255, 0.12)); margin: 0 3px; }
+
+/* ── admin console upgrades ──────────────────────────────────────────────── */
+.admin__health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.035));
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+}
+.admin__health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.admin__health-k { color: var(--text-3, #9aa0a6); letter-spacing: 0.04em; text-transform: uppercase; font-size: 10px; }
+.admin__health-v { color: var(--text, #f2f3f5); font-weight: 700; font-variant-numeric: tabular-nums; }
+.admin__health-chip--ok { border-color: rgba(90, 197, 126, 0.35); }
+.admin__health-chip--ok .admin__health-v { color: #6fd694; }
+
+.admin__stat--live .admin__stat-ico { color: #5ac57e; }
+.admin__stat--warn .admin__stat-ico { color: #e6a23c; }
+
+.adminrow__status {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 7px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  background-size: cover;
+  flex: 0 0 auto;
+}
+.adminrow__bio {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-3, #9aa0a6);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52ch;
+}
+
+/* ── responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .profilecard__status { width: 22px; height: 22px; border-width: 2.5px; }
+  .editor__presets { gap: 6px; }
+  .editor__preset { padding: 5px 9px; font-size: 11px; }
+  .admin__health { padding: 10px; }
+  .admin__health-chip { font-size: 10px; padding: 3px 8px; }
+}
+
+/* Settings preview status chip follows the chosen status. */
+#ppStatus[data-status='online'] { color: #6fd694; }
+#ppStatus[data-status='idle'] { color: #e6b64c; }
+#ppStatus[data-status='dnd'] { color: #ef6b6b; }
+#ppStatus[data-status='offline'] { color: #9aa0a6; }

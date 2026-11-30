@@ -9,19 +9,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.23.0" />
-<link rel="stylesheet" href="v6.css?v=7.23.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.23.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.23.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.23.0" />
-<link rel="stylesheet" href="v7.css?v=7.23.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.23.0" />
-<link rel="stylesheet" href="v7.5.css?v=7.23.0" />
-<link rel="stylesheet" href="v7.6.css?v=7.23.0" />
-<link rel="stylesheet" href="v7.7.css?v=7.23.0" />
-  <link rel="stylesheet" href="v7.8.css?v=7.23.0" />
-  <link rel="stylesheet" href="v7.9.css?v=7.23.0" />
-  <link rel="stylesheet" href="v7.12.css?v=7.23.0" />
+<link rel="stylesheet" href="styles.css?v=7.24.0" />
+<link rel="stylesheet" href="v6.css?v=7.24.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.24.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.24.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.24.0" />
+<link rel="stylesheet" href="v7.css?v=7.24.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.24.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.24.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.24.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.24.0" />
+  <link rel="stylesheet" href="v7.8.css?v=7.24.0" />
+  <link rel="stylesheet" href="v7.9.css?v=7.24.0" />
+  <link rel="stylesheet" href="v7.12.css?v=7.24.0" />
+  <link rel="stylesheet" href="v7.13.css?v=7.24.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -58,7 +59,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.23.0</span>
+      <span>Build 7.24.0</span>
     </div>
   </div>
 </div>
@@ -108,7 +109,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.23.0</span>
+      <span class="auth__foot-item">Build 7.24.0</span>
     </div>
   </div>
 
@@ -264,7 +265,7 @@
       <button class="me" id="meBtn" type="button" title="Open settings" aria-label="Open settings">
         <span class="me__avatarwrap">
           <span class="avatar avatar--xs" id="meAvatar" data-initials="?"></span>
-          <span class="me__status" aria-hidden="true"></span>
+          <span class="me__status" id="meStatus" aria-hidden="true"></span>
         </span>
         <span class="me__text">
           <span class="me__name" id="meName">—</span>
@@ -683,6 +684,47 @@
           <div class="page__tools"><span class="pill" id="membersPill">0 online</span></div>
         </div>
         <div class="members" id="memberList"></div>
+
+        <div class="statuspick" id="statusPick">
+          <div class="statuspick__head">
+            <span class="statuspick__label">Your status</span>
+            <span class="statuspick__device" id="statusDevice" title="Detected device"></span>
+          </div>
+          <div class="statuspick__control">
+            <button class="statuspick__btn" id="statusBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span class="statuspick__icon" id="statusBtnIcon" data-status="online"></span>
+              <span class="statuspick__text">
+                <span class="statuspick__now" id="statusBtnLabel">Online</span>
+                <span class="statuspick__hint">Let people know what you're up to</span>
+              </span>
+              <span class="statuspick__chev" aria-hidden="true">
+                <svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg>
+              </span>
+            </button>
+            <ul class="statusmenu" id="statusMenu" role="listbox" aria-label="Choose your status" hidden>
+              <li role="option" data-status="online" tabindex="0">
+                <span class="statusmenu__icon" data-status="online"></span>
+                <span class="statusmenu__text"><strong>Online</strong><em>Active and available</em></span>
+                <span class="statusmenu__check" aria-hidden="true">✓</span>
+              </li>
+              <li role="option" data-status="idle" tabindex="0">
+                <span class="statusmenu__icon" data-status="idle"></span>
+                <span class="statusmenu__text"><strong>Idle</strong><em>Away from the keyboard</em></span>
+                <span class="statusmenu__check" aria-hidden="true">✓</span>
+              </li>
+              <li role="option" data-status="dnd" tabindex="0">
+                <span class="statusmenu__icon" data-status="dnd"></span>
+                <span class="statusmenu__text"><strong>Do not disturb</strong><em>Mute notifications, focus up</em></span>
+                <span class="statusmenu__check" aria-hidden="true">✓</span>
+              </li>
+              <li role="option" data-status="offline" tabindex="0">
+                <span class="statusmenu__icon" data-status="offline"></span>
+                <span class="statusmenu__text"><strong>Offline</strong><em>Appear away to everyone</em></span>
+                <span class="statusmenu__check" aria-hidden="true">✓</span>
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -774,9 +816,9 @@
 
             <div class="label-row">
               <label for="settingsBio">Bio <span class="opt">optional</span></label>
-              <span class="label-meta" id="settingsBioCount">0 / 15</span>
+              <span class="label-meta" id="settingsBioCount">0 / 85</span>
             </div>
-            <textarea class="input input--area" id="settingsBio" maxlength="50" rows="2" spellcheck="false" placeholder="Anything you want on your card — links, notes, a line about yourself."></textarea>
+            <textarea class="input input--area" id="settingsBio" maxlength="85" rows="2" spellcheck="false" placeholder="Anything you want on your card — links, notes, a line about yourself."></textarea>
             <p class="hint">Shown on your profile card when someone taps your name.</p>
 
             <div class="card__actions">
@@ -1023,7 +1065,24 @@
           <span class="admin__stat-ico" aria-hidden="true">&#10022;</span>
           <span class="admin__stat-body"><span class="admin__stat-k">Badges</span><b class="admin__stat-v" id="adminStatBadges">&mdash;</b></span>
         </div>
+        <div class="admin__stat admin__stat--live">
+          <span class="admin__stat-ico" aria-hidden="true">&#9679;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Online now</span><b class="admin__stat-v" id="adminStatOnline">&mdash;</b></span>
+        </div>
+        <div class="admin__stat admin__stat--warn">
+          <span class="admin__stat-ico" aria-hidden="true">&#9888;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Banned</span><b class="admin__stat-v" id="adminStatBanned">&mdash;</b></span>
+        </div>
+        <div class="admin__stat admin__stat--warn">
+          <span class="admin__stat-ico" aria-hidden="true">&#9835;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Muted</span><b class="admin__stat-v" id="adminStatMuted">&mdash;</b></span>
+        </div>
+        <div class="admin__stat">
+          <span class="admin__stat-ico" aria-hidden="true">&#9635;</span>
+          <span class="admin__stat-body"><span class="admin__stat-k">Doxes</span><b class="admin__stat-v" id="adminStatDoxes">&mdash;</b></span>
+        </div>
       </div>
+      <div class="admin__health" id="adminHealth" aria-label="Server health"></div>
       <div class="admin__main">
       <nav class="admin__tabs" id="adminTabs" aria-label="Admin sections">
         <span class="admin__tabs-label">Console</span>
@@ -1162,10 +1221,25 @@
       <div class="editor__frame" aria-hidden="true"></div>
     </div>
     <div class="editor__tools">
-      <div class="editor__zoom">
-        <span>Zoom</span>
-        <input type="range" id="editorZoom" min="100" max="300" step="1" value="100" aria-label="Zoom" />
+      <div class="editor__zoombar">
+        <button type="button" class="editor__step" id="editorZoomOut" aria-label="Zoom out">
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8"/></svg>
+        </button>
+        <input type="range" id="editorZoom" min="100" max="400" step="1" value="100" aria-label="Zoom" />
+        <button type="button" class="editor__step" id="editorZoomIn" aria-label="Zoom in">
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8M7 3v8"/></svg>
+        </button>
         <span class="editor__zoomval" id="editorZoomVal">100%</span>
+      </div>
+      <div class="editor__presets" id="editorPresets">
+        <button type="button" class="editor__preset" data-zoom="100">100%</button>
+        <button type="button" class="editor__preset" data-zoom="150">150%</button>
+        <button type="button" class="editor__preset" data-zoom="200">200%</button>
+        <button type="button" class="editor__preset" data-zoom="300">300%</button>
+        <button type="button" class="editor__preset" data-zoom="400">400%</button>
+        <span class="editor__preset-sep" aria-hidden="true"></span>
+        <button type="button" class="editor__preset editor__preset--alt" data-fit="1">Fit</button>
+        <button type="button" class="editor__preset editor__preset--alt" data-center="1">Center</button>
       </div>
       <div class="editor__actions">
         <button type="button" class="btn btn--quiet btn--sm" id="editorReset">Reset</button>
@@ -1173,7 +1247,7 @@
         <button type="button" class="btn btn--solid btn--sm" id="editorApply">Apply</button>
       </div>
     </div>
-    <p class="hint editor__hint">Drag the image to reposition · use the slider to zoom</p>
+    <p class="hint editor__hint">Drag the image to reposition · slide or tap a preset to scale · scroll to zoom</p>
   </div>
 </div>
 
@@ -1184,10 +1258,14 @@
       <img class="profilecard__bannerimg" id="pcBannerImg" alt="" decoding="async" draggable="false" />
     </div>
     <div class="profilecard__top">
-      <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
+      <div class="profilecard__avatarwrap">
+        <div class="avatar avatar--xl profilecard__avatar" id="pcAvatar" data-initials="?"></div>
+        <span class="profilecard__status" id="pcStatus" data-status="online" aria-hidden="true"></span>
+      </div>
       <div class="profilecard__ident">
         <div class="profilecard__names">
           <p class="profilecard__display" id="pcDisplay"></p>
+          <span class="profilecard__device" id="pcDevice" hidden></span>
           <h3 class="profilecard__handle" id="pcHandle">@unknown</h3>
         </div>
         <div class="profilecard__badge" id="pcBadge" hidden></div>
@@ -1402,6 +1480,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.23.0"></script>
+<script src="app.js?v=7.24.0"></script>
 </body>
 </html>
