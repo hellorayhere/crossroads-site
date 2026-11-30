@@ -163,17 +163,55 @@ let pushTimer = null;
 let dirty = null;
 
 function emptyState() {
-  return { messages: [], doxes: [], accounts: {}, sessions: {}, webhooks: {} };
+  return {
+    messages: [],
+    dms: [],
+    doxes: [],
+    accounts: {},
+    sessions: {},
+    webhooks: {},
+    blocks: {},
+    content: [],
+    badges: {},
+    admins: [],
+    banned: {},
+    muted: {},
+    audit: [],
+    settings: {
+      lockChat: false,
+      lockContent: false,
+      registration: true,
+      maintenance: false,
+      slowmode: 0,
+      maxText: 50,
+      announcement: '',
+    },
+  };
 }
 
+/* Copy every durable field through on load. This used to keep only messages,
+ * doxes, accounts, sessions and webhooks, which meant a restart silently
+ * dropped DMs, content posts, badges, admins, bans, mutes, blocks, the audit
+ * trail and server settings the next time anything was saved. */
 function normalise(raw) {
   const base = emptyState();
   if (!raw || typeof raw !== 'object') return base;
-  base.messages = Array.isArray(raw.messages) ? raw.messages : [];
-  base.doxes = Array.isArray(raw.doxes) ? raw.doxes : [];
-  base.accounts = raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
-  base.sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {};
-  base.webhooks = raw.webhooks && typeof raw.webhooks === 'object' ? raw.webhooks : {};
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  base.messages = arr(raw.messages);
+  base.dms = arr(raw.dms);
+  base.doxes = arr(raw.doxes);
+  base.accounts = obj(raw.accounts);
+  base.sessions = obj(raw.sessions);
+  base.webhooks = obj(raw.webhooks);
+  base.blocks = obj(raw.blocks);
+  base.content = arr(raw.content);
+  base.badges = obj(raw.badges);
+  base.admins = arr(raw.admins).filter((v) => typeof v === 'string');
+  base.banned = obj(raw.banned);
+  base.muted = obj(raw.muted);
+  base.audit = arr(raw.audit);
+  base.settings = { ...base.settings, ...obj(raw.settings) };
   return base;
 }
 

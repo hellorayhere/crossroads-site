@@ -50,13 +50,20 @@
 }
 
 #profileCard .profilecard__badge .badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
 #profileCard .profilecard__badge .badge .badge__icon {
-  font-size: 20px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+#profileCard .profilecard__badge .badge .badge__img {
+  width: 34px;
+  height: 34px;
 }
 
 #profileCard .profilecard__badge .badge__tip {
