@@ -54,6 +54,20 @@
   z-index: 2;
 }
 
+/* Older accent rules use the `background` shorthand, which resets
+   background-size/position/repeat to their defaults. That left the badge
+   painting a giant icon from its top-left corner (i.e. looking blank) for
+   anyone with an accent colour. Pin the icon geometry with !important so the
+   shorthand can never break it again. */
+.profilecard__status,
+#profileCard .profilecard__card .profilecard__status,
+#profileCard .profilecard__card.has-accent .profilecard__status,
+.profilecard__card.has-accent .profilecard__status {
+  background-size: contain !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+}
+
 /* Device mark is deliberately larger here than in the lists. */
 .profilecard__device {
   width: 21px;

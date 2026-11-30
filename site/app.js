@@ -177,7 +177,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.25.0';
+  const BUILD_VERSION = '7.25.1';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -1100,6 +1100,16 @@
         renderPeople();
         renderMembers();
         updateCounts();
+        /* Keep an open mini profile honest: if that person just left (or came
+           back) the badge has to change with them. */
+        if (!$('profileCard').hidden && profileCardUid) {
+          const base = { ...(profileCardPerson || {}) };
+          const liveNow = findMember(profileCardUid);
+          if (liveNow) Object.assign(base, liveNow);
+          else base.online = false;
+          profileCardPerson = base;
+          renderProfileCard(base);
+        }
         break;
 
       case 'profile': {
@@ -4737,9 +4747,15 @@
       if (badgeEl) badgeSlot.appendChild(badgeEl);
     }
 
-    let statusVal = isSelf ? effectiveStatus() : (merged.status || 'online');
-    if (!isSelf && merged.online === false) statusVal = 'offline';
-    const deviceVal = isSelf ? state.device : merged.device;
+    /* Presence is the source of truth for other people. A message row or DM
+       bubble can carry a status from whenever it was sent, so never trust it:
+       if the person is not in the live online list they are offline. */
+    const liveMember = !isSelf && merged.uid ? findMember(merged.uid) : null;
+    let statusVal;
+    if (isSelf) statusVal = effectiveStatus();
+    else if (liveMember) statusVal = liveMember.status || merged.status || 'online';
+    else statusVal = 'offline';
+    const deviceVal = isSelf ? state.device : (liveMember ? liveMember.device : '');
     paintStatus($('pcStatus'), statusVal);
     const devSlot = $('pcDevice');
     if (devSlot) {
