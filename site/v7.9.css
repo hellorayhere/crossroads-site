@@ -1,0 +1,51 @@
+/* ── 7.9 · bio links ────────────────────────────────────────────────────────
+   A link inside a bio is always the same blue. It does not follow the colour
+   theme, the profile accent, the "reduce motion" switch or any inherited ink
+   colour, and it does not shift hue on hover — only the underline reacts. The
+   selectors below outrank the accent overrides in v7.4/v7.7 (which used to
+   repaint the link with `var(--text)` on a coloured profile card). */
+
+:root {
+  --bio-link: #4c9aff;
+  --bio-link-underline: rgba(76, 154, 255, 0.55);
+  --bio-link-underline-hover: #4c9aff;
+}
+
+.pc-link,
+a.pc-link,
+.profilecard__bio a,
+.profilecard__bio a.pc-link,
+#profileCard .profilecard__bio a,
+#profileCard .profilecard__bio a.pc-link,
+#profileCard .profilecard__card.has-accent .profilecard__bio a,
+#profileCard .profilecard__card.has-accent .profilecard__bio a.pc-link,
+body.is-calm .pc-link,
+body.is-calm .profilecard__bio a {
+  color: var(--bio-link) !important;
+  -webkit-text-fill-color: var(--bio-link);
+  text-decoration: underline;
+  text-decoration-color: var(--bio-link-underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* Hover and keyboard focus keep the exact same blue; only the underline
+   firms up, so the link never appears to change colour. */
+.pc-link:hover,
+.pc-link:focus,
+.pc-link:focus-visible,
+.pc-link:active,
+.pc-link:visited,
+.profilecard__bio a:hover,
+.profilecard__bio a:focus,
+.profilecard__bio a:focus-visible,
+.profilecard__bio a:active,
+.profilecard__bio a:visited,
+#profileCard .profilecard__bio a:hover,
+#profileCard .profilecard__card.has-accent .profilecard__bio a:hover {
+  color: var(--bio-link) !important;
+  -webkit-text-fill-color: var(--bio-link);
+  text-decoration-color: var(--bio-link-underline-hover);
+  text-decoration-thickness: 1.5px;
+}
