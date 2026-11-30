@@ -177,7 +177,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.26.0';
+  const BUILD_VERSION = '7.27.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -229,6 +229,8 @@
       el.classList.remove('is-animating');
       document.body.classList.remove('is-booting');
       document.documentElement.classList.remove('is-restoring');
+      /* Fade the shell in behind the loader instead of cutting to it. */
+      document.body.classList.add('is-booted');
       bootHideTimer = null;
     }, wait);
   }
@@ -4901,8 +4903,13 @@
     }
 
     renderProfileCard(merged);
-    $('profileCard').hidden = false;
-    requestAnimationFrame(() => $('profileCard').classList.add('is-open'));
+    /* Show and animate in the same frame. Waiting on requestAnimationFrame
+       left one painted frame at opacity 0, which read as a lag on click. */
+    const card = $('profileCard');
+    card.classList.remove('is-open');
+    card.hidden = false;
+    void card.offsetWidth;
+    card.classList.add('is-open');
 
     /* Pull the current profile so bios and banners edited after a message was
        sent still show on that message's card. */
@@ -4923,6 +4930,65 @@
         renderProfileCard(combined);
       })
       .catch(() => {});
+  }
+
+  /* ── copy the User ID ─────────────────────────────────────────────────────
+     Click or Enter/Space on the User ID stat puts the 12-digit id on the
+     clipboard. The async Clipboard API needs a secure context, so there is a
+     selection-based fallback for plain-http and older browsers. */
+  function copyText(value) {
+    const text = String(value || '').trim();
+    if (!text) return Promise.resolve(false);
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => legacyCopy(text));
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-1000px';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(area);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  let copyFlashTimer = null;
+
+  function copyUserId() {
+    const stat = $('pcUidStat');
+    const value = $('pcUid') ? $('pcUid').textContent.trim() : '';
+    if (!stat || !value || value === '\u2014') return;
+    copyText(value).then((ok) => {
+      if (!ok) {
+        toast('Could not copy the User ID.', 'error');
+        return;
+      }
+      stat.classList.add('is-copied');
+      clearTimeout(copyFlashTimer);
+      copyFlashTimer = setTimeout(() => stat.classList.remove('is-copied'), 1400);
+      toast('User ID copied.');
+    });
+  }
+
+  if ($('pcUidStat')) {
+    $('pcUidStat').addEventListener('click', copyUserId);
+    $('pcUidStat').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      copyUserId();
+    });
   }
 
   function closeProfileCard() {

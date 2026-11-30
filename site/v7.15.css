@@ -1,0 +1,85 @@
+/* ============================================================================
+   v7.15 — copyable User ID, post-boot fade-in, status menu motion, and an
+   instant (delay-free) mini-profile open.
+   ========================================================================== */
+
+/* ── copyable User ID on the mini profile ──────────────────────────────────── */
+#profileCard .profilecard__stat.is-copyable {
+  cursor: pointer;
+  position: relative;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+#profileCard .profilecard__stat.is-copyable:hover {
+  border-color: var(--line-3, rgba(255, 255, 255, 0.22));
+}
+#profileCard .profilecard__stat.is-copyable:focus-visible {
+  outline: 2px solid var(--accent, #e8b48a);
+  outline-offset: 2px;
+}
+#profileCard .profilecard__stat.is-copyable .profilecard__stat-k::after {
+  content: 'copy';
+  margin-left: 7px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+#profileCard .profilecard__stat.is-copyable:hover .profilecard__stat-k::after,
+#profileCard .profilecard__stat.is-copyable:focus-visible .profilecard__stat-k::after {
+  opacity: 0.55;
+}
+#profileCard .profilecard__stat.is-copied .profilecard__stat-k::after {
+  content: 'copied';
+  opacity: 1;
+  color: var(--accent, #e8b48a);
+}
+#profileCard .profilecard__stat.is-copied #pcUid {
+  color: var(--accent, #e8b48a) !important;
+}
+
+/* ── post-boot fade-in ─────────────────────────────────────────────────────
+   The loader used to cut to a fully painted UI. The shell now eases in once
+   the boot screen is gone. Opacity only — a transform here would create a
+   containing block and break the fixed-position overlays. */
+body.is-booted .app:not([hidden]),
+body.is-booted .screen--auth:not([hidden]) {
+  animation: shellIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes shellIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ── status dropdown: a small, quick reveal ──────────────────────────────── */
+.statusmenu:not([hidden]) {
+  transform-origin: bottom center;
+  animation: statusMenuIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes statusMenuIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ── mini profile: no dead frame before the card appears ───────────────────
+   The base sheet transitions opacity/transform on the card, which fought the
+   entrance animation and left one blank frame (the "delay"). The animation
+   owns those properties now, so the transition is dropped. */
+#profileCard .profilecard__card {
+  transition: none;
+}
+
+body.is-calm .statusmenu:not([hidden]),
+body.is-calm .app:not([hidden]),
+body.is-calm .screen--auth:not([hidden]) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusmenu:not([hidden]),
+  body.is-booted .app:not([hidden]),
+  body.is-booted .screen--auth:not([hidden]) {
+    animation: none !important;
+  }
+}
