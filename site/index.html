@@ -9,20 +9,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=7.24.0" />
-<link rel="stylesheet" href="v6.css?v=7.24.0" />
-<link rel="stylesheet" href="v6.2.css?v=7.24.0" />
-<link rel="stylesheet" href="v6.3.css?v=7.24.0" />
-<link rel="stylesheet" href="v6.4.css?v=7.24.0" />
-<link rel="stylesheet" href="v7.css?v=7.24.0" />
-<link rel="stylesheet" href="v7.4.css?v=7.24.0" />
-<link rel="stylesheet" href="v7.5.css?v=7.24.0" />
-<link rel="stylesheet" href="v7.6.css?v=7.24.0" />
-<link rel="stylesheet" href="v7.7.css?v=7.24.0" />
-  <link rel="stylesheet" href="v7.8.css?v=7.24.0" />
-  <link rel="stylesheet" href="v7.9.css?v=7.24.0" />
-  <link rel="stylesheet" href="v7.12.css?v=7.24.0" />
-  <link rel="stylesheet" href="v7.13.css?v=7.24.0" />
+<link rel="stylesheet" href="styles.css?v=7.25.0" />
+<link rel="stylesheet" href="v6.css?v=7.25.0" />
+<link rel="stylesheet" href="v6.2.css?v=7.25.0" />
+<link rel="stylesheet" href="v6.3.css?v=7.25.0" />
+<link rel="stylesheet" href="v6.4.css?v=7.25.0" />
+<link rel="stylesheet" href="v7.css?v=7.25.0" />
+<link rel="stylesheet" href="v7.4.css?v=7.25.0" />
+<link rel="stylesheet" href="v7.5.css?v=7.25.0" />
+<link rel="stylesheet" href="v7.6.css?v=7.25.0" />
+<link rel="stylesheet" href="v7.7.css?v=7.25.0" />
+  <link rel="stylesheet" href="v7.8.css?v=7.25.0" />
+  <link rel="stylesheet" href="v7.9.css?v=7.25.0" />
+  <link rel="stylesheet" href="v7.12.css?v=7.25.0" />
+  <link rel="stylesheet" href="v7.13.css?v=7.25.0" />
+  <link rel="stylesheet" href="v7.14.css?v=7.25.0" />
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
@@ -59,7 +60,7 @@
     <div class="boot__status" id="bootStatus">Restoring secure session…</div>
     <div class="boot__meta">
       <span>Preparing your session</span>
-      <span>Build 7.24.0</span>
+      <span>Build 7.25.0</span>
     </div>
   </div>
 </div>
@@ -109,7 +110,7 @@
 
     <div class="auth__foot">
       <span class="auth__foot-item"><span class="dot dot--soft"></span>All access attempts are recorded</span>
-      <span class="auth__foot-item">Build 7.24.0</span>
+      <span class="auth__foot-item">Build 7.25.0</span>
     </div>
   </div>
 
@@ -383,7 +384,9 @@
         <header class="contentfeed__head">
           <div>
             <h2 class="page__title">Content</h2>
+            <p class="page__sub">Images, GIFs and clips posted to the console.</p>
           </div>
+          <span class="pill" id="contentPill">0 posts</span>
         </header>
 
         <div class="contentfeed__grid" id="contentGrid"></div>
@@ -754,7 +757,7 @@
                 </div>
                 <div class="profilepreview__meta">
                   <span class="profilepreview__chip" id="ppJoined">Member since &mdash;</span>
-                  <span class="profilepreview__chip profilepreview__chip--mono" id="ppUid">ID &mdash;</span>
+                  <span class="profilepreview__chip profilepreview__chip--mono" id="ppUid">User ID &mdash;</span>
                   <span class="profilepreview__chip profilepreview__chip--live" id="ppStatus">&#9679; Online</span>
                 </div>
               </div>
@@ -1009,7 +1012,7 @@
           <div class="card__body">
             <dl class="kv">
               <div><dt>Username</dt><dd id="sessionUser">—</dd></div>
-              <div><dt>Member ID</dt><dd id="sessionUid">—</dd></div>
+              <div><dt>User ID</dt><dd id="sessionUid">—</dd></div>
               <div><dt>Registered</dt><dd id="sessionSince">—</dd></div>
               <div><dt>Transport</dt><dd>WebSocket · TLS 1.3</dd></div>
             </dl>
@@ -1278,7 +1281,7 @@
         <span class="profilecard__stat-v" id="pcJoined">&mdash;</span>
       </div>
       <div class="profilecard__stat">
-        <span class="profilecard__stat-k">Member ID</span>
+        <span class="profilecard__stat-k">User ID</span>
         <span class="profilecard__stat-v" id="pcUid">&mdash;</span>
       </div>
     </div>
@@ -1480,6 +1483,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="app.js?v=7.24.0"></script>
+<script src="app.js?v=7.25.0"></script>
 </body>
 </html>

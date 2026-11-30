@@ -77,9 +77,9 @@
     el.setAttribute('data-status', s);
   }
 
-  function deviceBadge(device) {
+  function deviceBadge(device, status) {
     const span = document.createElement('span');
-    const kind = DEVICE_META[device] ? device : '';
+    const kind = status === 'offline' ? '' : (DEVICE_META[device] ? device : '');
     span.className = 'devicebadge' + (kind ? ' devicebadge--' + kind : '');
     if (kind) {
       span.style.backgroundImage = `url("${DEVICE_META[kind].icon}")`;
@@ -131,6 +131,7 @@
     hidden: false,
     status: 'online',
     device: '',
+    away: false,
     ready: false,
   };
 
@@ -176,7 +177,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.24.0';
+  const BUILD_VERSION = '7.25.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -575,24 +576,40 @@
 
   /* ─────────────────────────── connection ────────────────────────────── */
 
+  /* The status everyone else should see. When the tab has been hidden for
+     three minutes we report offline, but the chosen status is kept so it can
+     be restored the moment the user comes back. */
+  function effectiveStatus() {
+    if (state.away) return 'offline';
+    return STATUS_META[state.status] ? state.status : 'online';
+  }
+
+  function paintSelfStatus() {
+    const eff = effectiveStatus();
+    paintStatus($('meStatus'), eff);
+    paintStatus($('statusBtnIcon'), eff);
+    const label = $('statusBtnLabel');
+    if (label) label.textContent = (STATUS_META[eff] || STATUS_META.online).label;
+    paintPreviewStatus(state.status);
+    syncStatusMenu();
+    const dev = $('statusDevice');
+    if (dev) {
+      const show = eff !== 'offline' && Boolean(DEVICE_META[state.device]);
+      dev.hidden = !show;
+      dev.textContent = show ? DEVICE_META[state.device].label : '';
+      dev.className = 'statuspick__device' + (show ? ' statuspick__device--' + state.device : '');
+      dev.style.backgroundImage = show ? `url("${DEVICE_META[state.device].icon}")` : '';
+    }
+    if (!$('profileCard').hidden && profileCardUid === state.uid) renderProfileCard({ ...state });
+  }
+
   function loadLocalStatus() {
     try {
       const saved = localStorage.getItem(LS_STATUS);
       if (STATUS_META[saved]) state.status = saved;
     } catch (_) {}
     state.device = detectDevice();
-    paintStatus($('meStatus'), state.status);
-    paintStatus($('statusBtnIcon'), state.status);
-    const label = $('statusBtnLabel');
-    if (label) label.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
-    syncStatusMenu();
-    const dev = $('statusDevice');
-    if (dev) {
-      const kind = DEVICE_META[state.device] ? state.device : '';
-      dev.textContent = kind ? DEVICE_META[kind].label : '';
-      dev.className = 'statuspick__device' + (kind ? ' statuspick__device--' + kind : '');
-      if (kind) dev.style.backgroundImage = `url("${DEVICE_META[kind].icon}")`;
-    }
+    paintSelfStatus();
   }
 
   function syncStatusMenu() {
@@ -608,20 +625,15 @@
   function setStatus(status, opts) {
     const s = STATUS_META[status] ? status : 'online';
     state.status = s;
+    state.away = false;
     try { localStorage.setItem(LS_STATUS, s); } catch (_) {}
-    paintStatus($('meStatus'), s);
-    paintStatus($('statusBtnIcon'), s);
-    paintPreviewStatus(s);
-    const label = $('statusBtnLabel');
-    if (label) label.textContent = STATUS_META[s].label;
-    syncStatusMenu();
-    sendStatus(s, state.device || detectDevice());
+    paintSelfStatus();
+    sendStatus(s, state.device || detectDevice(), false);
     if (!opts || opts.toast !== false) toast(`Status set to ${STATUS_META[s].label}.`, 'ok');
-    if (!$('profileCard').hidden && profileCardUid === state.uid) renderProfileCard({ ...state });
   }
 
-  function sendStatus(status, device) {
-    const payload = { t: 'status-pref', status, device: device || '' };
+  function sendStatus(status, device, away) {
+    const payload = { t: 'status-pref', status, device: device || '', away: Boolean(away) };
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
       return true;
@@ -630,6 +642,47 @@
     connect();
     return false;
   }
+
+  /* ── away after three minutes ─────────────────────────────────────────
+     Switching tabs, minimising or locking the screen does not mean the
+     user signed out, so the chosen status is kept. After three minutes
+     away we report offline to everyone; the moment the tab is visible
+     again the status they picked is pushed straight back. */
+  const AWAY_AFTER_MS = 3 * 60 * 1000;
+  let awayTimer = null;
+
+  function goAway() {
+    clearTimeout(awayTimer);
+    awayTimer = setTimeout(() => {
+      if (document.visibilityState === 'visible') return;
+      if (state.away) return;
+      state.away = true;
+      sendStatus(state.status, state.device || detectDevice(), true);
+      paintSelfStatus();
+    }, AWAY_AFTER_MS);
+  }
+
+  function returnFromAway() {
+    clearTimeout(awayTimer);
+    if (document.visibilityState === 'hidden') return;
+    if (!state.away) return;
+    state.away = false;
+    sendStatus(state.status, state.device || detectDevice(), false);
+    paintSelfStatus();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') goAway();
+    else returnFromAway();
+  });
+  window.addEventListener('blur', goAway);
+  window.addEventListener('focus', returnFromAway);
+  window.addEventListener('pagehide', () => {
+    if (!state.ready || state.away) return;
+    state.away = true;
+    sendStatus(state.status, state.device, true);
+  });
+  window.addEventListener('pageshow', returnFromAway);
 
   function connect() {
     clearTimeout(reconnectTimer);
@@ -644,7 +697,7 @@
       /* Announce which kind of device this session is on, and re-assert the
          status the user picked so it survives reconnects. */
       state.device = detectDevice();
-      ws.send(JSON.stringify({ t: 'status-pref', status: state.status || 'online', device: state.device }));
+      ws.send(JSON.stringify({ t: 'status-pref', status: state.status || 'online', device: state.device, away: state.away }));
       /* Anything the user changed while the socket was down is replayed here,
          so a reset or a toggle can never be silently dropped. */
       flushPendingPrefs();
@@ -719,7 +772,7 @@
     if (payload.t === 'presence-pref') {
       pendingPrefs.presence = Boolean(payload.hidden);
     } else if (payload.t === 'status-pref') {
-      pendingPrefs.status = { t: 'status-pref', status: payload.status, device: payload.device };
+      pendingPrefs.status = { t: 'status-pref', status: payload.status, device: payload.device, away: Boolean(payload.away) };
     } else if (payload.t === 'dm-prefs') {
       ['requests', 'receipts', 'sounds', 'embeds', 'media'].forEach((key) => {
         if (typeof payload[key] === 'boolean') pendingPrefs.dm[key] = payload[key];
@@ -857,12 +910,8 @@
           try { localStorage.setItem(LS_STATUS, msg.status); } catch (_) {}
         }
         if (msg.device) state.device = msg.device;
-        paintStatus($('meStatus'), state.status);
-        paintStatus($('statusBtnIcon'), state.status);
-        paintPreviewStatus(state.status);
-        const statusLabel = $('statusBtnLabel');
-        if (statusLabel) statusLabel.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
-        syncStatusMenu();
+        if (typeof msg.away === 'boolean') state.away = msg.away;
+        paintSelfStatus();
         state.messages.forEach((m) => {
           if (m.deleted && m.deletedAt) scheduleRemoval(m.id, m.deletedAt);
         });
@@ -948,13 +997,9 @@
           state.status = msg.status;
           try { localStorage.setItem(LS_STATUS, msg.status); } catch (_) {}
         }
+        if (typeof msg.away === 'boolean') state.away = msg.away;
         if (msg.device) state.device = msg.device;
-        paintStatus($('meStatus'), state.status);
-        paintStatus($('statusBtnIcon'), state.status);
-        paintPreviewStatus(state.status);
-        const lbl = $('statusBtnLabel');
-        if (lbl) lbl.textContent = (STATUS_META[state.status] || STATUS_META.online).label;
-        syncStatusMenu();
+        paintSelfStatus();
         break;
       }
 
@@ -1231,8 +1276,8 @@
     state.bannerY = profile.bannerY == null ? 50 : profile.bannerY;
     if (profile.createdAt) state.createdAt = profile.createdAt;
     state.completenessHidden = Boolean(profile.completenessHidden);
-    if (STATUS_META[profile.status]) state.status = profile.status;
-    if (profile.device) state.device = profile.device;
+    if (STATUS_META[profile.status] && profile.status !== 'offline') state.status = profile.status;
+    if (profile.device && profile.status !== 'offline') state.device = profile.device;
 
     applyTheme(state.theme, false);
     applyAccent(state.accent);
@@ -1246,7 +1291,7 @@
     });
     $('meName').textContent = state.name;
     if ($('sessionUser')) $('sessionUser').textContent = state.username;
-    if ($('sessionUid')) $('sessionUid').textContent = (state.uid || '').toUpperCase();
+    if ($('sessionUid')) $('sessionUid').textContent = state.uid || '';
     /* The profile packet can land before the state packet; keep the Content
        composer honest about who is signed in. */
     if (String(state.username || '').trim().toLowerCase() === 'route') state.owner = true;
@@ -2366,7 +2411,7 @@
       const dot = document.createElement('span');
       dot.className = 'person__dot person__dot--status';
       paintStatus(dot, u.status || 'online');
-      const dev = deviceBadge(u.device);
+      const dev = deviceBadge(u.device, u.status);
       li.append(av, name, dev, dot);
       li.addEventListener('click', () => openProfileCard(u));
       list.appendChild(li);
@@ -2398,7 +2443,7 @@
       const meta = document.createElement('div');
       meta.className = 'member__meta';
       meta.textContent = '@' + u.username;
-      const dev = deviceBadge(u.device);
+      const dev = deviceBadge(u.device, u.status);
       if (!dev.hidden) meta.appendChild(dev);
       if (u.uid === state.uid) {
         const you = document.createElement('span');
@@ -3229,7 +3274,8 @@
       if (!query) return true;
       return (
         String(u.username || '').toLowerCase().includes(query) ||
-        String(u.displayName || '').toLowerCase().includes(query)
+        String(u.displayName || '').toLowerCase().includes(query) ||
+        String(u.uid || '').toLowerCase().includes(query)
       );
     });
   }
@@ -3917,7 +3963,7 @@
     settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
     settingsNameState.className = 'hint hint--state';
     $('sessionUser').textContent = state.username;
-    $('sessionUid').textContent = state.uid ? state.uid.toUpperCase() : '—';
+    $('sessionUid').textContent = state.uid ? state.uid : '—';
     $('sessionSince').textContent = state.createdAt ? dateOf(state.createdAt) : '—';
     $('profileSaved').textContent = 'Saved';
     setFormMsg('pwMsg', '');
@@ -3955,7 +4001,7 @@
     else bioEl.textContent = 'No bio yet \u2014 add a line about yourself.';
 
     $('ppJoined').textContent = state.createdAt ? 'Member since ' + dateOf(state.createdAt) : 'Member since \u2014';
-    $('ppUid').textContent = state.uid ? 'ID ' + state.uid.toUpperCase() : 'ID \u2014';
+    $('ppUid').textContent = state.uid ? 'User ID ' + state.uid : 'User ID \u2014';
 
     const badgeSlot = $('ppBadge');
     if (badgeSlot) {
@@ -4691,12 +4737,13 @@
       if (badgeEl) badgeSlot.appendChild(badgeEl);
     }
 
-    const statusVal = isSelf ? state.status : (merged.status || 'online');
+    let statusVal = isSelf ? effectiveStatus() : (merged.status || 'online');
+    if (!isSelf && merged.online === false) statusVal = 'offline';
     const deviceVal = isSelf ? state.device : merged.device;
     paintStatus($('pcStatus'), statusVal);
     const devSlot = $('pcDevice');
     if (devSlot) {
-      const kind = DEVICE_META[deviceVal] ? deviceVal : '';
+      const kind = statusVal === 'offline' ? '' : (DEVICE_META[deviceVal] ? deviceVal : '');
       devSlot.hidden = !kind;
       devSlot.className = 'profilecard__device' + (kind ? ' profilecard__device--' + kind : '');
       if (kind) {
@@ -4739,7 +4786,7 @@
 
     const joined = merged.createdAt || (isSelf ? state.createdAt : 0);
     $('pcJoined').textContent = joined ? 'Joined ' + dateOf(joined) : 'Join date unknown';
-    $('pcUid').textContent = merged.uid ? merged.uid.toUpperCase() : '—';
+    $('pcUid').textContent = merged.uid ? merged.uid : '—';
 
     /* The member's colour fills the whole card. Text, chips and buttons each
        get a contrast-safe surface so the colour never runs behind a label. */
@@ -6453,7 +6500,7 @@
     const st = el('span', 'adminrow__status');
     paintStatus(st, user.status || 'online');
     top.appendChild(st);
-    const dev = deviceBadge(user.device);
+    const dev = deviceBadge(user.device, user.status);
     if (!dev.hidden) top.appendChild(dev);
     if (user.displayName) top.appendChild(el('span', 'adminrow__display', user.displayName));
     if (user.owner) top.appendChild(el('span', 'adminflag adminflag--owner', 'OWNER'));

@@ -14,7 +14,7 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.24.0';
+const BUILD = '7.25.0';
 const STARTED_AT = Date.now();
 
 const LIMITS = {
@@ -371,6 +371,15 @@ function mergeStates(local, remote) {
 /* ------------------------------------------------------------- helpers -- */
 
 const uid = () => crypto.randomBytes(9).toString('hex');
+/* Public user IDs are 12-digit numbers so they are easy to read out and
+   search for. Existing accounts keep their original IDs. */
+function newUserUid() {
+  for (let i = 0; i < 50; i += 1) {
+    const candidate = String(crypto.randomInt(0, 1000000000000)).padStart(12, '0');
+    if (!accountByUid(candidate)) return candidate;
+  }
+  return String(Date.now()).slice(-12).padStart(12, '0');
+}
 const token = () => crypto.randomBytes(24).toString('hex');
 const webhookToken = () => crypto.randomBytes(12).toString('hex');
 
@@ -432,6 +441,14 @@ function verifyPassword(password, account) {
   return crypto.timingSafeEqual(candidate, known);
 }
 
+/* The status a viewer should see: a manual offline status or an away
+   session (tab left open but hidden for 3+ minutes) both read as offline. */
+function effectiveStatus(account) {
+  if (!account) return 'offline';
+  if (account.away) return 'offline';
+  return STATUSES.includes(account.status) ? account.status : 'online';
+}
+
 function publicProfile(account) {
   return {
     uid: account.uid,
@@ -454,8 +471,8 @@ function publicProfile(account) {
     bgX: account.bgX == null ? 50 : account.bgX,
     bgY: account.bgY == null ? 50 : account.bgY,
     createdAt: account.createdAt || 0,
-    status: STATUSES.includes(account.status) ? account.status : 'online',
-    device: account.device === 'mobile' ? 'mobile' : (account.device === 'desktop' ? 'desktop' : ''),
+    status: effectiveStatus(account),
+    device: effectiveStatus(account) === 'offline' ? '' : (account.device === 'mobile' ? 'mobile' : (account.device === 'desktop' ? 'desktop' : '')),
     completenessHidden: Boolean(account.completenessHidden),
     badge: badgeOf(account.uid),
     owner: isOwner(account),
@@ -516,6 +533,7 @@ function online() {
     if (!meta.account) continue;
     const acc = meta.account;
     if (acc.hidden) continue;
+    if (effectiveStatus(acc) === 'offline') continue;
     const prev = seen.get(acc.uid);
     if (prev) prev.connections += 1;
     else
@@ -535,7 +553,7 @@ function online() {
         bannerY: acc.bannerY == null ? 50 : acc.bannerY,
         accent: accentOf(acc),
         createdAt: acc.createdAt || 0,
-        status: STATUSES.includes(acc.status) ? acc.status : 'online',
+        status: effectiveStatus(acc),
         device: acc.device === 'mobile' ? 'mobile' : (acc.device === 'desktop' ? 'desktop' : ''),
         badge: badgeOf(acc.uid),
         owner: isOwner(acc),
@@ -694,6 +712,7 @@ function snapshot(account) {
     dmPrefs: dmPrefsOf(account),
     hidden: Boolean(account && account.hidden),
     status: account && STATUSES.includes(account.status) ? account.status : 'online',
+    away: Boolean(account && account.away),
     device: account ? (account.device === 'mobile' ? 'mobile' : (account.device === 'desktop' ? 'desktop' : '')) : '',
     doxes: state.doxes.slice(-LIMITS.doxes).map(presentDox),
     online: online(),
@@ -878,7 +897,7 @@ app.post('/api/register', async (req, res) => {
 
   const { salt, hash } = makePassword(password);
   const account = {
-    uid: uid(),
+    uid: newUserUid(),
     username,
     displayName,
     bio,
@@ -893,6 +912,7 @@ app.post('/api/register', async (req, res) => {
     hidden: false,
     status: 'online',
     device: '',
+    away: false,
     friends: {},
     background: '',
     bgZoom: 100,
@@ -1085,7 +1105,8 @@ app.get('/api/members', (req, res) => {
       if (!q) return true;
       return (
         String(a.username || '').toLowerCase().includes(q) ||
-        String(a.displayName || '').toLowerCase().includes(q)
+        String(a.displayName || '').toLowerCase().includes(q) ||
+        String(a.uid || '').toLowerCase().includes(q)
       );
     })
     .map((a) => ({
@@ -1101,6 +1122,8 @@ app.get('/api/members', (req, res) => {
       createdAt: a.createdAt || 0,
       accent: accentOf(a),
       online: live.has(a.uid),
+      status: live.has(a.uid) ? effectiveStatus(a) : 'offline',
+      device: live.has(a.uid) && effectiveStatus(a) !== 'offline' ? (a.device === 'mobile' ? 'mobile' : (a.device === 'desktop' ? 'desktop' : '')) : '',
       accepting: dmPrefsOf(a).requests !== false,
       friend: myFriends[a.uid] ? myFriends[a.uid].status : '',
     }))
@@ -1432,12 +1455,13 @@ wss.on('connection', (ws) => {
     if (msg.t === 'status-pref') {
       const status = STATUSES.includes(msg.status) ? msg.status : 'online';
       account.status = status;
+      if (msg.away !== undefined) account.away = Boolean(msg.away);
       if (msg.device === 'mobile' || msg.device === 'desktop' || msg.device === '') {
         account.device = msg.device;
       }
       state.accounts[usernameKey(account.username)] = account;
       persist();
-      send(ws, { t: 'status-pref', status: account.status, device: account.device });
+      send(ws, { t: 'status-pref', status: account.status, device: account.device, away: Boolean(account.away) });
       broadcast({ t: 'presence', online: online() });
       return;
     }
