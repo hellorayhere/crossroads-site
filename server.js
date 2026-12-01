@@ -14,8 +14,22 @@ const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://crossroadsv1.onrender.com').replace(/\/$/, '');
-const BUILD = '7.28.3';
+const BUILD = '7.30.0';
 const STARTED_AT = Date.now();
+
+/* A username may only be changed once every 24 hours. The timestamp lives on
+ * the account so it survives restarts and every device sees the same lock. */
+const USERNAME_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/** "23h 58m" — short, human, and never shows a bare 0. */
+function formatCooldown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${total % 60}s`;
+  return `${total}s`;
+}
 
 const LIMITS = {
   username: 15,
@@ -460,6 +474,7 @@ function publicProfile(account) {
     name: account.displayName || account.username,
     bio: account.bio || '',
     avatar: storage.present(account.avatar || ''),
+    avatarGif: blobIsGif(account.avatar || ''),
     avatarZoom: account.avatarZoom || 100,
     avatarX: account.avatarX == null ? 50 : account.avatarX,
     avatarY: account.avatarY == null ? 50 : account.avatarY,
@@ -481,6 +496,8 @@ function publicProfile(account) {
     owner: isOwner(account),
     admin: isAdmin(account),
     banned: isBanned(account),
+    usernameChangedAt: account.usernameChangedAt || 0,
+    usernameNextChangeAt: account.usernameChangedAt ? account.usernameChangedAt + USERNAME_COOLDOWN_MS : 0,
   };
 }
 
@@ -547,6 +564,7 @@ function online() {
         name: acc.displayName || acc.username,
         bio: acc.bio || '',
         avatar: storage.present(acc.avatar || ''),
+        avatarGif: blobIsGif(acc.avatar || ''),
         avatarZoom: acc.avatarZoom || 100,
         avatarX: acc.avatarX == null ? 50 : acc.avatarX,
         avatarY: acc.avatarY == null ? 50 : acc.avatarY,
@@ -606,6 +624,7 @@ function liveIdentity(uidValue) {
     username: account.username,
     name: account.displayName || account.username,
     avatar: storage.present(account.avatar || ''),
+    avatarGif: blobIsGif(account.avatar || ''),
     avatarZoom: account.avatarZoom || 100,
     avatarX: account.avatarX == null ? 50 : account.avatarX,
     avatarY: account.avatarY == null ? 50 : account.avatarY,
@@ -1269,6 +1288,36 @@ app.get('/api/link-preview', async (req, res) => {
   }
 });
 
+/* The UI is layered as 18 stylesheets. Eighteen render-blocking requests cost
+ * half a second of first paint on a cold connection, so they are concatenated
+ * once at boot (same order as index.html, so the cascade is identical) and
+ * served as a single cached file. Individual files stay in the repo and remain
+ * directly fetchable for debugging. */
+const CSS_LAYERS = [
+  'styles.css', 'v6.css', 'v6.2.css', 'v6.3.css', 'v6.4.css', 'v7.css',
+  'v7.4.css', 'v7.5.css', 'v7.6.css', 'v7.7.css', 'v7.8.css', 'v7.9.css',
+  'v7.12.css', 'v7.13.css', 'v7.14.css', 'v7.15.css', 'v7.16.css', 'v7.17.css',
+];
+let cssBundle = null;
+function buildCssBundle() {
+  const parts = [];
+  for (const name of CSS_LAYERS) {
+    try {
+      parts.push(`/* ---- ${name} ---- */\n${fs.readFileSync(path.join(ROOT, 'site', name), 'utf8')}`);
+    } catch (err) {
+      console.error('css bundle skipped', name, err.message);
+    }
+  }
+  return parts.join('\n');
+}
+app.get('/bundle.css', (req, res) => {
+  if (cssBundle === null) cssBundle = buildCssBundle();
+  res.setHeader('Content-Type', 'text/css; charset=UTF-8');
+  /* The URL carries the build version, so this can be cached hard. */
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.send(cssBundle);
+});
+
 app.get('/blob/:id', async (req, res) => {
   try {
     const buffer = await storage.readBlob(req.params.id);
@@ -1281,6 +1330,32 @@ app.get('/blob/:id', async (req, res) => {
     res.status(500).end();
   }
 });
+
+/* Does this stored reference point at an animated GIF? The browser needs to
+ * know before it paints an avatar: GIFs must be frozen to their first frame
+ * everywhere except the open profile card. Answering here (from the blob's
+ * magic bytes) means the client never has to issue a HEAD request per avatar,
+ * which used to flood the server and make avatars pop in late. */
+const BLOB_GIF_CACHE = new Map();
+function blobIsGif(ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('blob:')) return false;
+  const id = ref.slice(5);
+  if (BLOB_GIF_CACHE.has(id)) return BLOB_GIF_CACHE.get(id);
+  let gif = false;
+  try {
+    const fd = fs.openSync(path.join(DATA_DIR, 'blobs', id), 'r');
+    const head = Buffer.alloc(3);
+    fs.readSync(fd, head, 0, 3, 0);
+    fs.closeSync(fd);
+    gif = head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46;
+  } catch (_) {
+    /* Blob not on local disk yet — leave it unresolved so the client can
+       fall back to sniffing the content type itself. */
+    return undefined;
+  }
+  BLOB_GIF_CACHE.set(id, gif);
+  return gif;
+}
 
 function sniffImageType(buffer) {
   if (!buffer || buffer.length < 4) return 'application/octet-stream';
@@ -1362,6 +1437,20 @@ wss.on('connection', (ws) => {
           return;
         }
         if (usernameKey(next) !== usernameKey(account.username)) {
+          /* One rename per 24 hours. Checked before the availability lookup so
+           * a locked account always gets the countdown message, not a
+           * misleading "already taken". */
+          const lastChange = account.usernameChangedAt || 0;
+          const remaining = lastChange + USERNAME_COOLDOWN_MS - Date.now();
+          if (lastChange && remaining > 0) {
+            send(ws, {
+              t: 'error',
+              message: `You can change your username again in ${formatCooldown(remaining)}.`,
+              code: 'username-cooldown',
+              nextChangeAt: lastChange + USERNAME_COOLDOWN_MS,
+            });
+            return;
+          }
           const holder = state.accounts[usernameKey(next)];
           if (holder && holder.uid !== account.uid) {
             send(ws, { t: 'error', message: 'That username is already taken.' });
@@ -1369,6 +1458,7 @@ wss.on('connection', (ws) => {
           }
           delete state.accounts[usernameKey(account.username)];
           username = next;
+          account.usernameChangedAt = Date.now();
         } else {
           username = next;
         }
@@ -1980,6 +2070,10 @@ wss.on('connection', (ws) => {
         fileName,
         fileSize,
         reply,
+        /* Echoed straight back so the sender can swap its optimistic row for
+           the real one instead of waiting on the round trip to see its own
+           message appear. */
+        cid: typeof msg.cid === 'string' ? clean(msg.cid, 40) : '',
         at: Date.now(),
         editedAt: 0,
         deleted: false,

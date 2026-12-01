@@ -97,6 +97,7 @@
   const state = {
     uid: '',
     username: '',
+    usernameNextChangeAt: 0,
     displayName: '',
     name: '',
     bio: '',
@@ -179,7 +180,7 @@
   let dmPickerResults = [];
   let dmPickerLoading = false;
   let dmPickerTimer = null;
-  const BUILD_VERSION = '7.28.3';
+  const BUILD_VERSION = '7.30.0';
   try {
     const raw = JSON.parse(localStorage.getItem(LS_DM_OPEN) || '[]');
     if (Array.isArray(raw)) dmOpen = raw.filter((v) => typeof v === 'string');
@@ -266,6 +267,36 @@
   const AVATAR_META_CACHE = new Map();
   const AVATAR_META_PENDING = new Map();
 
+  /* url -> true when the picture is an animated GIF. The server stamps every
+     payload with `avatarGif`, so this map is filled before anything paints and
+     a normal (non-GIF) avatar can be set straight on the <img> with no HEAD
+     request and no placeholder flash. */
+  const AVATAR_GIF = new Map();
+
+  const AVATAR_PAIRS = [
+    ['avatar', 'avatarGif'],
+    ['fromAvatar', 'fromAvatarGif'],
+    ['toAvatar', 'toAvatarGif'],
+  ];
+
+  function harvestAvatarTypes(value, depth) {
+    if (!value || typeof value !== 'object' || depth > 4) return;
+    if (Array.isArray(value)) {
+      for (const item of value) harvestAvatarTypes(item, depth + 1);
+      return;
+    }
+    for (const [urlKey, gifKey] of AVATAR_PAIRS) {
+      const url = value[urlKey];
+      if (typeof url === 'string' && url && typeof value[gifKey] === 'boolean') {
+        AVATAR_GIF.set(url, value[gifKey]);
+      }
+    }
+    for (const key of Object.keys(value)) {
+      const child = value[key];
+      if (child && typeof child === 'object') harvestAvatarTypes(child, depth + 1);
+    }
+  }
+
   function firstFrameDataUrl(url) {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -289,12 +320,15 @@
     });
   }
 
-  function avatarMeta(url) {
+  function avatarMeta(url, knownGif) {
     if (AVATAR_META_CACHE.has(url)) return Promise.resolve(AVATAR_META_CACHE.get(url));
     if (AVATAR_META_PENDING.has(url)) return AVATAR_META_PENDING.get(url);
     const job = (async () => {
       let gif = false;
-      if (/^data:image\/gif/i.test(url)) gif = true;
+      let unknown = false;
+      if (knownGif === true) gif = true;
+      else if (knownGif === false) gif = false;
+      else if (/^data:image\/gif/i.test(url)) gif = true;
       else if (/^data:/i.test(url)) gif = false;
       else {
         try {
@@ -302,11 +336,13 @@
           const ct = (res.headers.get('content-type') || '').toLowerCase();
           gif = ct.indexOf('gif') !== -1;
         } catch (_) {
-          gif = false;
+          /* Could not read the type. Freezing the picture is always safe:
+             a still frame of a static image looks identical to the image. */
+          unknown = true;
         }
       }
-      const meta = { gif, staticSrc: gif ? '' : url };
-      if (gif) {
+      const meta = { gif: gif || unknown, staticSrc: url };
+      if (gif || unknown) {
         try {
           meta.staticSrc = await firstFrameDataUrl(url);
         } catch (_) {
@@ -346,16 +382,21 @@
       if (animate) {
         applySrc(avatar);
       } else {
+        const known = AVATAR_GIF.get(avatar);
         const cached = AVATAR_META_CACHE.get(avatar);
         if (cached) {
           applySrc(cached.staticSrc || avatar);
-        } else if (/^data:/i.test(avatar) && !/^data:image\/gif/i.test(avatar)) {
+        } else if (known === false) {
+          /* Definitely not a GIF — paint it immediately. This is the common
+             case and it is what makes the lists feel instant. */
+          applySrc(avatar);
+        } else if (known === undefined && /^data:/i.test(avatar) && !/^data:image\/gif/i.test(avatar)) {
           applySrc(avatar);
         } else {
-          /* Unknown (usually a /blob/ URL): keep the initials visible until we
-             know whether it is a GIF, then swap in the still first frame. */
+          /* Either a known GIF or a picture we have no type for yet: hold the
+             initials for a beat, then swap in the still first frame. */
           applySrc(TRANSPARENT_PX);
-          avatarMeta(avatar).then((meta) => {
+          avatarMeta(avatar, known).then((meta) => {
             if (img.isConnected && img.dataset.avatarUrl === avatar) {
               applySrc(meta.staticSrc || avatar);
             }
@@ -969,6 +1010,8 @@
   /* ──────────────────────────── protocol ─────────────────────────────── */
 
   function handle(msg) {
+    /* Learn which pictures are animated before anything paints them. */
+    harvestAvatarTypes(msg, 0);
     switch (msg.t) {
       case 'ready':
         break;
@@ -1125,6 +1168,9 @@
       }
 
       case 'msg': {
+        /* Our own message coming back: drop the optimistic copy first so it is
+           never shown twice. */
+        if (msg.message.cid) reconcileOptimistic(msg.message.cid);
         const prev = state.messages[state.messages.length - 1];
         state.messages.push(msg.message);
         if (state.messages.length > 400) state.messages.shift();
@@ -1369,6 +1415,13 @@
       }
 
       case 'error':
+        /* A rejection is almost always the reply to something just sent, so
+           roll back the optimistic chat row instead of leaving a ghost. */
+        if (optimisticTimers.size) {
+          const [oldest] = optimisticTimers.keys();
+          failOptimistic(oldest, msg.message || 'That message did not send.');
+          break;
+        }
         toast(msg.message || 'Something went wrong.', 'error');
         break;
 
@@ -1385,6 +1438,9 @@
     state.name = profile.name || state.displayName || state.username;
     state.bio = profile.bio || '';
     state.avatar = profile.avatar || '';
+    if (state.avatar && typeof profile.avatarGif === 'boolean') {
+      AVATAR_GIF.set(state.avatar, profile.avatarGif);
+    }
     state.avatarZoom = profile.avatarZoom || 100;
     state.avatarX = profile.avatarX == null ? 50 : profile.avatarX;
     state.avatarY = profile.avatarY == null ? 50 : profile.avatarY;
@@ -1399,6 +1455,9 @@
     state.bannerX = profile.bannerX == null ? 50 : profile.bannerX;
     state.bannerY = profile.bannerY == null ? 50 : profile.bannerY;
     if (profile.createdAt) state.createdAt = profile.createdAt;
+    if (profile.usernameNextChangeAt !== undefined) {
+      state.usernameNextChangeAt = Number(profile.usernameNextChangeAt) || 0;
+    }
     state.completenessHidden = Boolean(profile.completenessHidden);
     if (STATUS_META[profile.status] && profile.status !== 'offline') state.status = profile.status;
     if (profile.device && profile.status !== 'offline') state.device = profile.device;
@@ -1420,6 +1479,7 @@
        composer honest about who is signed in. */
     if (String(state.username || '').trim().toLowerCase() === 'route') state.owner = true;
     applyContentLock();
+    paintUsernameCooldown();
   }
 
   /* ───────────────────────────── screens ─────────────────────────────── */
@@ -1879,7 +1939,7 @@
 
   function buildMessage(m, grouped) {
     const row = document.createElement('article');
-    row.className = 'msg' + (grouped ? ' msg--grouped' : '') + (m.deleted ? ' msg--deleted' : '');
+    row.className = 'msg' + (grouped ? ' msg--grouped' : '') + (m.deleted ? ' msg--deleted' : '') + (m.pending ? ' msg--pending' : '');
     row.dataset.id = m.id;
 
     const avatarWrap = document.createElement('div');
@@ -2418,12 +2478,97 @@
     setTimeout(() => target.classList.remove('msg--flash'), 1400);
   }
 
+  /* ───────────────────────── optimistic send ─────────────────────────
+     Waiting for the server echo made every message feel like it took half a
+     second to appear. The row is now painted the instant you hit send and is
+     swapped for the server's copy when it arrives (matched by `cid`). If the
+     server rejects or never answers, the row is removed and the text is put
+     back in the composer so nothing is silently lost. */
+
+  const OPTIMISTIC_TIMEOUT = 20000;
+  const optimisticTimers = new Map();
+
+  function optimisticId(cid) {
+    return 'tmp-' + cid;
+  }
+
+  function reconcileOptimistic(cid) {
+    const entry = optimisticTimers.get(cid);
+    if (entry) {
+      clearTimeout(entry.timer);
+      optimisticTimers.delete(cid);
+    }
+    const id = optimisticId(cid);
+    const index = state.messages.findIndex((m) => m.id === id);
+    if (index !== -1) state.messages.splice(index, 1);
+    const row = messagesEl.querySelector(`[data-id="${id}"]`);
+    if (row) row.remove();
+  }
+
+  function failOptimistic(cid, reason) {
+    const pending = optimisticTimers.get(cid);
+    reconcileOptimistic(cid);
+    if (pending && pending.text && !input.value.trim()) {
+      input.value = pending.text;
+      resizeInput();
+      $('composerCount').textContent = `${input.value.length} / 50`;
+    }
+    if (reason) toast(reason, 'error');
+  }
+
+  function optimisticMessage(cid, payload) {
+    return {
+      id: optimisticId(cid),
+      cid,
+      uid: state.uid,
+      username: state.username,
+      name: state.name || state.username,
+      avatar: state.avatar || '',
+      avatarZoom: state.avatarZoom || 100,
+      avatarX: state.avatarX == null ? 50 : state.avatarX,
+      avatarY: state.avatarY == null ? 50 : state.avatarY,
+      text: payload.text,
+      media: payload.media,
+      mediaKind: payload.mediaKind,
+      fileName: payload.fileName,
+      fileSize: payload.fileSize,
+      reply: payload.reply,
+      at: Date.now(),
+      editedAt: 0,
+      deleted: false,
+      deletedAt: 0,
+      pending: true,
+    };
+  }
+
   function submitMessage() {
     const text = input.value.trim();
     if (!text && !pendingMedia) return;
+
+    const cid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const payload = {
+      text,
+      media: pendingMedia,
+      mediaKind: pendingMediaKind,
+      fileName: pendingFileName,
+      fileSize: pendingFileSize,
+      reply: replyTarget
+        ? {
+            id: replyTarget.id,
+            name: replyTarget.name,
+            text: replyTarget.text,
+            media: replyTarget.media || '',
+            mediaKind: replyTarget.mediaKind || '',
+            fileName: replyTarget.fileName || '',
+            fileSize: replyTarget.fileSize || 0,
+          }
+        : null,
+    };
+
     if (
       !send({
         t: 'msg',
+        cid,
         text,
         media: pendingMedia,
         mediaKind: pendingMediaKind,
@@ -2433,6 +2578,21 @@
       })
     )
       return;
+
+    /* Paint it now, reconcile when the server answers. */
+    const optimistic = optimisticMessage(cid, payload);
+    const prev = state.messages[state.messages.length - 1];
+    state.messages.push(optimistic);
+    if (!appendChatMessage(optimistic, prev)) renderChat({ scroll: true });
+    else if (nearBottom()) requestAnimationFrame(() => (messagesEl.scrollTop = messagesEl.scrollHeight));
+    optimisticTimers.set(cid, {
+      text,
+      timer: setTimeout(() => {
+        if (!optimisticTimers.has(cid)) return;
+        failOptimistic(cid, 'That message did not send. It is back in the box.');
+      }, OPTIMISTIC_TIMEOUT),
+    });
+
     input.value = '';
     pendingMedia = '';
     pendingMediaKind = '';
@@ -2543,8 +2703,22 @@
     $('onlineCount').textContent = String(state.online.length);
   }
 
+  /* Rebuilding the member list is the single most expensive thing that used to
+     happen on every chat message. The roster only changes when someone joins,
+     leaves, renames or changes picture, so a cheap signature lets the common
+     case (a message arriving) skip the rebuild entirely. */
+  let membersSignature = '';
+
   function renderMembers() {
     const list = $('memberList');
+    const signature = state.online
+      .map((u) => [u.uid, u.name, u.username, u.avatar, u.avatarZoom, u.avatarX, u.avatarY, u.status, u.device, u.badge].join('~'))
+      .join('|');
+    if (signature === membersSignature && list.childElementCount) {
+      $('membersPill').textContent = `${state.online.length} online`;
+      return;
+    }
+    membersSignature = signature;
     list.textContent = '';
 
     if (!state.online.length) {
@@ -4291,6 +4465,54 @@
   const settingsBio = $('settingsBio');
   const settingsNameState = $('settingsNameState');
 
+  /* ───────────────────── username change cooldown ─────────────────────
+     A rename is allowed once every 24 hours. While the lock is on the field
+     is read-only and a live countdown ticks down in the hint line. */
+
+  const settingsNameCooldown = $('settingsNameCooldown');
+  let cooldownTicker = null;
+
+  function cooldownText(msLeft) {
+    const total = Math.max(0, Math.ceil(msLeft / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (h > 0) return `${h}h ${pad(m)}m ${pad(s)}s`;
+    if (m > 0) return `${m}m ${pad(s)}s`;
+    return `${s}s`;
+  }
+
+  function usernameLocked() {
+    return Number(state.usernameNextChangeAt || 0) > Date.now();
+  }
+
+  function paintUsernameCooldown() {
+    if (!settingsNameCooldown) return;
+    const until = Number(state.usernameNextChangeAt || 0);
+    const left = until - Date.now();
+    if (left <= 0) {
+      settingsNameCooldown.hidden = true;
+      settingsNameCooldown.textContent = '';
+      if (settingsName.readOnly) settingsName.readOnly = false;
+      settingsName.classList.remove('is-locked');
+      settingsName.removeAttribute('title');
+      if (cooldownTicker) {
+        clearInterval(cooldownTicker);
+        cooldownTicker = null;
+      }
+      return;
+    }
+    settingsNameCooldown.hidden = false;
+    settingsNameCooldown.textContent = `Username locked \u2014 next change in ${cooldownText(left)}.`;
+    settingsName.readOnly = true;
+    settingsName.classList.add('is-locked');
+    settingsName.title = 'You can change your username once every 24 hours.';
+    if (!cooldownTicker) {
+      cooldownTicker = setInterval(paintUsernameCooldown, 1000);
+    }
+  }
+
   function fillSettings() {
     settingsName.value = state.username;
     settingsDisplay.value = state.displayName;
@@ -4313,6 +4535,7 @@
     $('sessionSince').textContent = state.createdAt ? dateOf(state.createdAt) : '—';
     $('profileSaved').textContent = 'Saved';
     setFormMsg('pwMsg', '');
+    paintUsernameCooldown();
     updateProfilePreview();
   }
 
@@ -4392,6 +4615,14 @@
       settingsNameOk = true;
       settingsNameState.textContent = 'Your unique handle. Others can find you by it.';
       settingsNameState.className = 'hint hint--state';
+      return;
+    }
+    if (usernameLocked()) {
+      /* The field is read-only while the 24h lock is on, but keep the state
+         line honest if a stale value ever lands here. */
+      settingsNameOk = false;
+      settingsNameState.textContent = 'Username changes are locked for now.';
+      settingsNameState.className = 'hint hint--state is-error';
       return;
     }
     if (value.length < 2) {
@@ -4482,6 +4713,10 @@
     }
     if (!settingsNameOk) {
       toast('That username is not available.', 'error');
+      return;
+    }
+    if (username.toLowerCase() !== String(state.username || '').toLowerCase() && usernameLocked()) {
+      toast(`You can change your username again in ${cooldownText(state.usernameNextChangeAt - Date.now())}.`, 'error');
       return;
     }
     send({
